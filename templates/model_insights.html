@@ -1,0 +1,387 @@
+{% extends "base.html" %}
+{% from "macros/icons.html" import icon %}
+{% from "macros/ui.html" import page_hero, metric_card, section_header, model_card, empty_state, alert %}
+
+{% block title %}Model Insights{% endblock %}
+
+{% block content %}
+{% set m = metrics %}
+{% set deployed = m.deployment_model_name %}
+{{ page_hero("Research dashboard", "Model Insights", "Every figure on this page is read from the exported evaluation artifacts and the deployment bundle — nothing is re-trained or estimated by the app.", "chart", crumbs=[("Home", url_for("main.home")), ("Model insights", None)]) }}
+
+{# ---------------------------------------------------------------- Overview #}
+<section class="section--tight" aria-labelledby="overview-heading" style="padding-top: 0.5rem">
+  <div class="container">
+    <h2 id="overview-heading" class="sr-only">Model overview</h2>
+    {% set cv_mean, cv_std = m.value("cv_mean"), m.value("cv_std") %}
+    {% set latency = m.value("p95_latency_ms") %}
+    <div class="metrics-strip">
+      {{ metric_card(info.deployment_model if info else deployed, "Selected deployment model", "cpu", note="Bernoulli NB · " ~ m.value("model_features") ~ " features", i=0, compact=True) }}
+      {{ metric_card(m.value("accuracy") * 100, "Hold-out accuracy", "target", decimals=2, suffix="%", note="Top-1, unseen patterns", i=1, compact=True) }}
+      {{ metric_card(m.value("macro_f1") * 100, "Macro F1", "scale", decimals=2, suffix="%", note="Averaged over all classes", i=2, compact=True) }}
+      {{ metric_card(m.value("top_3_accuracy") * 100, "Top-3 accuracy", "chart", decimals=2, suffix="%", note="Correct class in top 3", i=3, compact=True) }}
+      {{ metric_card(latency, "p95 inference latency", "zap", decimals=(0 if latency == latency | round else 1), prefix="~", suffix=" ms", note="ML prediction only", i=4, compact=True) }}
+    </div>
+    <div class="metrics-strip" style="margin-top: 1rem">
+      {{ metric_card(m.value("balanced_accuracy") * 100, "Balanced accuracy", "layers", decimals=2, suffix="%", note="Mean per-class recall", i=0, compact=True) }}
+      {{ metric_card(m.value("top_5_accuracy") * 100, "Top-5 accuracy", "list-check", decimals=2, suffix="%", note="Correct class in top 5", i=1, compact=True) }}
+      {{ metric_card(m.value("log_loss"), "Log loss", "activity", decimals=4, note="Lower is better (calibration)", i=2, compact=True) }}
+      {{ metric_card(m.value("macro_roc_auc") * 100, "Macro ROC-AUC", "eye", decimals=2, suffix="%", note="One-vs-rest, macro-averaged", i=3, compact=True) }}
+      {{ metric_card(cv_mean * 100, "Repeated CV accuracy", "refresh", decimals=2, suffix="%", note="± " ~ ("%.2f" % (cv_std * 100)) ~ " pp · " ~ m.value("cv_splits") ~ "-fold × " ~ m.value("cv_repeats"), i=4, compact=True) }}
+    </div>
+    <p class="source-note">{{ icon("database", 14) }} Sources: {% for f in m.file_status if f.found %}{{ f.name }}{{ ", " if not loop.last }}{% endfor %}, model_metadata.json and the deployment bundle.</p>
+  </div>
+</section>
+
+{# ------------------------------------------------------ Why this model #}
+<section class="section" aria-labelledby="why-model-heading">
+  <div class="container">
+    {{ section_header("Model selection", "Why this model was selected", "The deployment model was chosen after comparing " ~ (m.leaderboard.rows | length) ~ " algorithms on the same pattern-level hold-out set.", eyebrow_icon="target", id="why-model-heading") }}
+    <div class="grid grid--2" style="align-items: start">
+      <div class="card" data-reveal>
+        <div class="card__header">
+          <span class="card__icon card__icon--success">{{ icon("check-circle", 22) }}</span>
+          <div>
+            <h3 class="card__title">How {{ info.deployment_model if info else deployed }} compares</h3>
+            <p class="card__subtitle">Computed from the real leaderboard file.</p>
+          </div>
+        </div>
+        <ul class="reason-list">
+          {% for s in selection %}
+          <li class="reason-item {{ 'reason-item--best' if s.is_best else 'reason-item--close' }}">
+            {{ icon("check-circle" if s.is_best else "info", 18) }}
+            <span>
+              {% if s.is_best %}
+                <strong>Best {{ s.phrase }}</strong> of {{ s.n_models }} models: {{ s.value | metric(s.kind) }}{% if s.best_models | length > 1 %} (tied with {{ s.best_models | reject("equalto", info.deployment_model if info else "") | join(", ") }}){% endif %}
+              {% else %}
+                {{ s.label }}: {{ s.value | metric(s.kind) }} — best is {{ s.best_value | metric(s.kind) }} ({{ s.best_models | join(", ") }})
+              {% endif %}
+            </span>
+          </li>
+          {% endfor %}
+          <li class="reason-item reason-item--best">
+            {{ icon("eye", 18) }}
+            <span><strong>Inherently interpretable</strong>: its additive structure allows the exact per-prediction explanation used on the result page.</span>
+          </li>
+        </ul>
+      </div>
+
+      <div class="card" data-reveal style="--i:1">
+        <div class="split" style="margin-bottom: 1rem">
+          <div>
+            <h3 class="card__title" style="font-size: var(--fs-lg)">Model comparison</h3>
+            <p class="card__subtitle"><span data-metric-caption>Accuracy</span> on the hold-out set · axis starts at 50%</p>
+          </div>
+          <label class="sr-only" for="metric-select">Metric</label>
+          <select class="select" id="metric-select" data-metric-select>
+            {% for key, label in chart_metrics %}<option value="{{ key }}">{{ label }}</option>{% endfor %}
+          </select>
+        </div>
+        {% set table = m.final_results if m.final_results.available else m.leaderboard %}
+        {% set axis_min = 0.5 %}
+        <ol class="bar-chart" data-model-chart data-axis-min="{{ axis_min }}" data-reveal aria-label="Model comparison chart">
+          {% for row in table.rows %}
+          {% set values = {} %}
+          {% for key, _ in chart_metrics %}{% if row[key] is number %}{% set _ = values.update({key: row[key]}) %}{% endif %}{% endfor %}
+          {% set acc = row.accuracy %}
+          <li class="bar-chart__row {{ 'is-highlight' if row.model == deployed }}" data-values='{{ values | tojson }}'>
+            <span class="bar-chart__label" title="{{ row.model_display }}">{{ row.model_display }}</span>
+            <span class="bar-chart__track"><span class="bar-chart__fill" style="--w: {{ '%.2f' % ([[(acc - axis_min) / (1 - axis_min) * 100, 0] | max, 100] | min) }}%; --i: {{ loop.index0 }}"></span></span>
+            <span class="bar-chart__value">{{ acc | metric("pct") }}</span>
+          </li>
+          {% endfor %}
+        </ol>
+        <div class="legend"><span><span class="legend__swatch"></span>Deployed model</span><span><span class="legend__swatch legend__swatch--alt"></span>Other candidates</span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+{# ------------------------------------------------------------ Leaderboard #}
+<section class="section section--tinted" aria-labelledby="leaderboard-heading">
+  <div class="container">
+    {{ section_header("Full results", "Model leaderboard", "All columns come directly from " ~ (m.leaderboard.source or "the leaderboard file") ~ ". Select a column header to sort; the best value in each column is highlighted.", eyebrow_icon="bar-horizontal", id="leaderboard-heading") }}
+    {% if m.leaderboard.available %}
+    <div class="table-wrap" tabindex="0" role="region" aria-labelledby="leaderboard-heading" data-reveal>
+      <table class="data-table data-table--compact" data-sortable>
+        <thead>
+          <tr>
+            {% for col in m.leaderboard.columns %}
+            <th scope="col" class="{{ 'num' if col.kind not in ('text',) }}" data-sort data-sort-default="{{ 'ascending' if col.better == 'low' or col.kind in ('text', 'int') else 'descending' }}" {% if col.key == 'rank' %}aria-sort="ascending"{% endif %}>
+              <button type="button" class="sort-btn">{{ col.label }} {{ icon("sort", 13) }}</button>
+            </th>
+            {% endfor %}
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in m.leaderboard.rows %}
+          <tr class="{{ 'is-highlight' if row.model == deployed }}">
+            {% for col in m.leaderboard.columns %}
+            {% set value = row[col.key] %}
+            {% if col.key == 'model' %}
+            <td class="cell-model" data-value="{{ row.model_display }}">{{ row.model_display }}{% if row.model == deployed %} <span class="badge badge--teal">Deployed</span>{% endif %}</td>
+            {% else %}
+            <td class="num {{ 'cell-best' if col.key in m.leaderboard.best and value == m.leaderboard.best[col.key] }}" data-value="{{ value }}">{{ value | metric(col.kind) }}</td>
+            {% endif %}
+            {% endfor %}
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    {{ empty_state("The leaderboard file was not found in the artifacts folder.", "Leaderboard unavailable", "chart") }}
+    {% endif %}
+  </div>
+</section>
+
+{# ------------------------------------------------------- Per-class metrics #}
+<section class="section" aria-labelledby="perclass-heading">
+  <div class="container">
+    {{ section_header("Disease-level evaluation", "Per-class performance", "Precision, recall and F1 for each of the " ~ (m.per_class.rows | length) ~ " conditions on the hold-out set, from " ~ (m.per_class.source or "the per-class file") ~ ".", eyebrow_icon="list-check", id="perclass-heading") }}
+    {% if m.per_class.available %}
+    {% set pcs = per_class_summary %}
+    <div class="cluster" style="margin-bottom: 1.25rem" data-reveal>
+      <span class="meta-chip">{{ icon("scale", 14) }} Mean F1 {{ pcs.mean_f1 | metric("pct") }}</span>
+      <span class="meta-chip">{{ icon("alert", 14) }} Lowest F1 {{ pcs.min_f1 | metric("pct") }}</span>
+      <span class="meta-chip">{{ icon("check-circle", 14) }} {{ pcs.perfect }} of {{ pcs.n_classes }} classes with perfect F1</span>
+    </div>
+    <div class="toolbar" data-reveal>
+      <div class="input-icon toolbar__grow">
+        {{ icon("search", 16) }}
+        <label class="sr-only" for="class-filter">Filter diseases</label>
+        <input class="input input--search" id="class-filter" type="search" placeholder="Filter diseases…" autocomplete="off" data-filter="#class-table tbody, [data-class-chart]" data-filter-count="[data-class-count]">
+      </div>
+      <label for="class-sort">Order chart by</label>
+      <select class="select" id="class-sort" data-class-sort>
+        <option value="f1-asc">F1 (lowest first)</option>
+        <option value="f1-desc">F1 (highest first)</option>
+        <option value="name">Name</option>
+      </select>
+      <span class="text-sm text-subtle">Showing <span data-class-count>{{ m.per_class.rows | length }}</span> diseases</span>
+    </div>
+
+    {% set f1_min = ((pcs.min_f1 * 20) | round(0, "floor")) / 20 - 0.05 %}
+    {% set f1_min = [f1_min, 0] | max %}
+    <div class="grid grid--2 grid--perclass" style="align-items: start">
+      <div class="card" data-reveal>
+        <h3 class="card__title" style="font-size: var(--fs-lg)">F1-score by disease</h3>
+        <p class="card__subtitle" style="margin-bottom: 1rem">Axis starts at {{ f1_min | pct(0) }} so that small differences are visible.</p>
+        <ol class="bar-chart" data-class-chart data-reveal aria-label="F1-score by disease chart">
+          {% for row in m.per_class.rows | sort(attribute="f1-score") %}
+          {% set f1 = row["f1-score"] %}
+          <li class="bar-chart__row" data-f1="{{ f1 }}" data-name="{{ row.disease_display }}" data-filter-text="{{ row.disease_display | lower }}">
+            <span class="bar-chart__label" title="{{ row.disease_display }}">{{ row.disease_display }}</span>
+            <span class="bar-chart__track"><span class="bar-chart__fill" style="--w: {{ '%.2f' % ([[(f1 - f1_min) / (1 - f1_min) * 100, 0] | max, 100] | min) }}%; --i: {{ loop.index0 }}"></span></span>
+            <span class="bar-chart__value">{{ f1 | metric("pct") }}</span>
+          </li>
+          {% endfor %}
+        </ol>
+        <div class="chart-axis" aria-hidden="true"><span></span><span class="chart-axis__scale"><span>{{ f1_min | pct(0) }}</span><span>100%</span></span><span></span></div>
+      </div>
+
+      <div class="table-wrap" tabindex="0" role="region" aria-label="Per-class metrics table" data-reveal style="--i:1; max-height: 760px">
+        <table class="data-table data-table--compact data-table--wrap" id="class-table" data-sortable>
+          <thead>
+            <tr>
+              {% for col in m.per_class.columns %}
+              <th scope="col" class="{{ 'num' if col.kind != 'text' }}" data-sort data-sort-default="{{ 'ascending' if col.kind == 'text' else 'descending' }}">
+                <button type="button" class="sort-btn">{{ col.label }} {{ icon("sort", 13) }}</button>
+              </th>
+              {% endfor %}
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in m.per_class.rows %}
+            <tr data-filter-text="{{ row.disease_display | lower }}">
+              {% for col in m.per_class.columns %}
+              {% if col.key == "disease" %}
+              <td class="cell-model" data-value="{{ row.disease_display }}">{{ row.disease_display }}</td>
+              {% else %}
+              <td class="num" data-value="{{ row[col.key] }}">{{ row[col.key] | metric(col.kind) }}</td>
+              {% endif %}
+              {% endfor %}
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+    {% else %}
+    {{ empty_state("The per-class metrics file was not found in the artifacts folder.", "Per-class metrics unavailable", "list-check") }}
+    {% endif %}
+  </div>
+</section>
+
+{# ------------------------------------------------------------ Methodology #}
+<section class="section section--tinted" aria-labelledby="methodology-heading">
+  <div class="container">
+    {{ section_header("Methodology", "From duplicated rows to an honest evaluation", "The data audit is one of the most important findings of this project.", eyebrow_icon="book", id="methodology-heading") }}
+    <div class="story" style="margin-bottom: 2rem">
+      <div class="story__item" data-reveal style="--i:0">
+        <div class="story__value" data-countup data-target="{{ story.original_rows }}">{{ story.original_rows | thousands }}</div>
+        <div class="story__label">Original rows</div>
+        <div class="story__note">{{ story.original_rows_source }}</div>
+      </div>
+      <div class="story__arrow" aria-hidden="true">{{ icon("arrow-right", 26) }}</div>
+      <div class="story__item" data-reveal style="--i:1">
+        <div class="story__value text-gradient" data-countup data-target="{{ story.unique_patterns }}">{{ story.unique_patterns }}</div>
+        <div class="story__label">Unique symptom/disease patterns</div>
+        <div class="story__note">{{ story.duplicate_pct | pct(2) }} of rows were exact duplicates</div>
+      </div>
+      <div class="story__arrow" aria-hidden="true">{{ icon("arrow-right", 26) }}</div>
+      <div class="story__item" data-reveal style="--i:2">
+        <div class="story__value">{{ story.n_features }}</div>
+        <div class="story__label">Model features</div>
+        <div class="story__note">{{ story.n_symptoms }} binary symptoms + {{ story.n_engineered }} engineered severity features</div>
+      </div>
+    </div>
+
+  </div>
+</section>
+
+{# ------------------------------------------------------------- Robustness #}
+<section class="section" aria-labelledby="robustness-heading">
+  <div class="container">
+    {{ section_header("Robustness", "Stability and tuning", "Only exported results are shown here.", eyebrow_icon="shield", id="robustness-heading") }}
+    <div class="grid grid--2" style="align-items: start">
+      <div class="card" data-reveal>
+        <div class="card__header">
+          <span class="card__icon card__icon--blue">{{ icon("refresh", 22) }}</span>
+          <div><h3 class="card__title">Repeated cross-validation</h3><p class="card__subtitle">Deployment model, training patterns</p></div>
+        </div>
+        <dl class="kv">
+          <dt>Mean accuracy</dt><dd class="num">{{ m.value("cv_mean") | metric("pct") }}</dd>
+          <dt>Standard deviation</dt><dd class="num">± {{ "%.2f" % (m.value("cv_std") * 100) }} percentage points</dd>
+          {% if m.value("cv_splits") %}<dt>Scheme</dt><dd>{{ m.value("cv_splits") }} folds × {{ m.value("cv_repeats") }} repeats</dd>{% endif %}
+          <dt>Hold-out accuracy</dt><dd class="num">{{ m.value("accuracy") | metric("pct") }}</dd>
+        </dl>
+        <p class="text-sm text-muted" style="margin-top: 1rem">The small spread across folds, and the agreement between cross-validation and the hold-out score, indicate a stable model rather than a lucky split.</p>
+      </div>
+      <div class="card" data-reveal style="--i:1">
+        <div class="card__header">
+          <span class="card__icon card__icon--ai">{{ icon("filter", 22) }}</span>
+          <div><h3 class="card__title">Hyper-parameter search (research models)</h3><p class="card__subtitle">From the bundle's tuning reports</p></div>
+        </div>
+        {% if tuning %}
+        <div class="table-wrap" tabindex="0" role="region" aria-label="Tuning reports">
+          <table class="data-table">
+            <thead><tr><th scope="col">Model</th><th scope="col" class="num">Best CV accuracy</th><th scope="col" class="num">Search time</th></tr></thead>
+            <tbody>
+              {% for name, report in tuning.items() %}
+              <tr>
+                <td class="cell-model">{{ name | replace("lightgbm", "LightGBM") | replace("xgboost", "XGBoost") }}</td>
+                <td class="num">{{ report.best_cv_accuracy | metric("pct") }}</td>
+                <td class="num">{{ report.search_seconds | metric("seconds") }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% for name, report in tuning.items() %}
+        <p class="text-xs text-subtle" style="margin: 0.6rem 0 0"><strong>{{ name | replace("lightgbm", "LightGBM") | replace("xgboost", "XGBoost") }}:</strong> <span class="mono">{% for k, v in report.best_params.items() %}{{ k }}={{ v }}{{ ", " if not loop.last }}{% endfor %}</span></p>
+        {% endfor %}
+        <p class="text-sm text-muted" style="margin-top: 1rem">Even after tuning, the gradient-boosting models did not beat Bernoulli Naive Bayes on the hold-out set.</p>
+        {% else %}
+        {{ empty_state("No tuning reports were exported.", None, "filter") }}
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</section>
+
+{# ----------------------------------------------------------- Research SHAP #}
+<section class="section section--tinted" aria-labelledby="shap-heading">
+  <div class="container">
+    {{ section_header("Explainability research", "Research SHAP analysis using the LightGBM explanation model", None, eyebrow_icon="sparkles", id="shap-heading") }}
+    {% if shap %}
+    <div class="grid grid--2" style="align-items: start; margin-top: 1.5rem">
+      <div class="card" data-reveal>
+        <h3 class="card__title" style="font-size: var(--fs-lg)">Mean |SHAP| — top {{ shap.features | length }} features</h3>
+        <p class="card__subtitle" style="margin-bottom: 1rem">{{ shap.model_name }}, LightGBM's built-in TreeSHAP, {{ shap.n_profiles }} representative profiles</p>
+        <ol class="bar-chart" data-reveal aria-label="Research SHAP feature importance">
+          {% for f in shap.features %}
+          <li class="bar-chart__row {{ 'bar-chart__row--engineered' if f.kind == 'engineered' }}">
+            <span class="bar-chart__label" title="{{ f.label }}">{{ f.label }}</span>
+            <span class="bar-chart__track"><span class="bar-chart__fill" style="--w: {{ f.width }}%; --i: {{ loop.index0 }}"></span></span>
+            <span class="bar-chart__value">{{ "%.3f" % f.mean_abs_shap }}</span>
+          </li>
+          {% endfor %}
+        </ol>
+        <div class="legend"><span><span class="legend__swatch legend__swatch--alt"></span>Symptom feature</span><span><span class="legend__swatch legend__swatch--violet"></span>Engineered severity feature</span></div>
+      </div>
+      <div class="card" data-reveal style="--i:1">
+        <h3 class="card__title" style="font-size: var(--fs-lg)">How to read this</h3>
+        <ul class="text-muted text-sm stack" style="--stack-gap: 0.6rem; padding-left: 1.1rem">
+          <li>Values are the average absolute SHAP contribution (LightGBM raw-score units) of each feature towards the profile's own disease.</li>
+          <li>The research notebook's SHAP sample was not exported, so the app recomputes SHAP on one representative profile per disease: the symptoms present in at least half of that disease's training records.</li>
+          {% if shap.engineered_ranks %}<li>LightGBM leans heavily on the engineered severity features (ranks {{ shap.engineered_ranks | join(", ") }} of {{ shap.n_ranked }} features). Bernoulli Naive Bayes binarizes those features, so they carry almost no weight in the deployed model — a useful illustration of why explanations must come from the model that actually made the prediction.</li>{% endif %}
+        </ul>
+      </div>
+    </div>
+    {% else %}
+    <div style="margin-top: 1.5rem">{{ empty_state("The LightGBM research model is not available in this bundle, so the research SHAP analysis cannot be shown.", "Research SHAP unavailable", "sparkles") }}</div>
+    {% endif %}
+  </div>
+</section>
+
+{# ------------------------------------------------- Knowledge base coverage #}
+<section class="section" aria-labelledby="coverage-heading">
+  <div class="container">
+    {{ section_header("Data quality", "Knowledge base coverage", "Missing dataset entries are reported as unavailable; the application never fills them in.", eyebrow_icon="database", id="coverage-heading") }}
+    <div class="grid grid--2" style="align-items: start">
+      <div class="card" data-reveal>
+        {% if coverage %}
+        <div class="split">
+          <div>
+            <div class="metric-card__value">{{ coverage.complete }} / {{ coverage.total }}</div>
+            <div class="metric-card__label">Conditions with complete dataset information</div>
+          </div>
+          <span class="badge {{ 'badge--success' if not coverage.incomplete else 'badge--warning' }}">{{ coverage.incomplete | length }} incomplete</span>
+        </div>
+        {% if coverage.incomplete %}
+        <div class="table-wrap" style="margin-top: 1.25rem" tabindex="0" role="region" aria-label="Incomplete knowledge base records">
+          <table class="data-table">
+            <thead><tr><th scope="col">Condition</th><th scope="col">Missing sections</th></tr></thead>
+            <tbody>
+              {% for item in coverage.incomplete %}
+              <tr><td class="cell-model">{{ item.display_name }}</td><td style="white-space: normal">{{ item.missing | join(", ") }}</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% endif %}
+        {% else %}
+        {{ empty_state("The knowledge base could not be loaded.") }}
+        {% endif %}
+      </div>
+      <div class="card" data-reveal style="--i:1">
+        <h3 class="card__title" style="font-size: var(--fs-lg)">{{ icon("file", 20) }} Exported research files</h3>
+        <ul class="status-list" style="margin-top: 1rem">
+          {% for f in m.file_status %}
+          <li class="status-item">
+            <span class="status-item__label mono">{{ f.name }}</span>
+            <span class="status-item__value"><span class="status-dot {{ 'status-dot--ok' if f.found else 'status-dot--warn' }}"></span>{{ (f.rows ~ " rows") if f.found else f.note }}</span>
+          </li>
+          {% endfor %}
+          <li class="status-item">
+            <span class="status-item__label mono">model_metadata.json</span>
+            <span class="status-item__value"><span class="status-dot {{ 'status-dot--ok' if m.metadata else 'status-dot--warn' }}"></span>{{ "loaded" if m.metadata else "not found" }}</span>
+          </li>
+          {% if info %}
+          <li class="status-item">
+            <span class="status-item__label mono">{{ info.bundle_file }}</span>
+            <span class="status-item__value"><span class="status-dot status-dot--ok"></span>loaded once at start-up</span>
+          </li>
+          {% endif %}
+        </ul>
+      </div>
+    </div>
+    <div style="margin-top: 1.5rem" data-reveal>{{ model_card(info) }}</div>
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/insights.js') }}"></script>
+{% endblock %}

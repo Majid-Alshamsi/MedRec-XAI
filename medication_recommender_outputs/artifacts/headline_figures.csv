@@ -1,0 +1,14 @@
+item,value
+deployment model,bernoulli_nb
+explainability model,lightgbm_tuned
+unique symptom patterns,304
+synthesised training records,3450
+synthesised testing records,1110
+features,136
+disease classes,41
+holdout top-1 accuracy,0.9793
+holdout top-3 accuracy,0.9973
+holdout macro F1,0.9783
+holdout log loss,0.0724
+cross validated accuracy,0.9761 +/- 0.0038
+p95 inference latency ms,2.0

@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% from "macros/icons.html" import icon %}
+{% from "macros/ui.html" import page_hero %}
+{% from "partials/analyze_form.html" import analyze_form %}
+
+{% block title %}Analyze Symptoms{% endblock %}
+
+{% block content %}
+{{ page_hero("Symptom analysis", "Analyze Symptoms", "Describe how you feel. The model ranks possible conditions, shows its confidence and explains its reasoning.", "activity", crumbs=[("Home", url_for("main.home")), ("Analyze symptoms", None)]) }}
+
+<section class="section" style="padding-top: 0.5rem">
+  <div class="container">
+    <div class="analyze-layout">
+      <div data-reveal>
+        {{ analyze_form(text=text, selected=selected, examples=examples, max_length=max_length, max_selected=max_selected, error=error, browser_open=(selected | length > 0), catalog_size=catalog | length, labels=selected_labels, official_size=official_size, review=review, ai=ai_assist) }}
+      </div>
+
+      <aside class="aside-sticky" aria-label="About this analysis">
+        <div class="card" data-reveal style="--i:1">
+          <div class="card__header">
+            <span class="card__icon">{{ icon("layers", 22) }}</span>
+            <div>
+              <h2 class="card__title" style="font-size: var(--fs-lg)">How your input is processed</h2>
+            </div>
+          </div>
+          <ol class="step-list">
+            <li><div><strong>Understand</strong>Your text is parsed locally using symptom names and synonyms.{% if ai_assist.available %} With AI assistance on, unclear wording is also interpreted by an AI model, and you confirm every suggestion.{% endif %}</div></li>
+            <li><div><strong>Validate</strong>Every term must match the model's official symptom vocabulary.</div></li>
+            <li><div><strong>Predict</strong>The local Bernoulli Naive Bayes model ranks all conditions.</div></li>
+            <li><div><strong>Explain</strong>You see the evidence behind the result and dataset information.</div></li>
+          </ol>
+        </div>
+
+        <div class="card" data-reveal style="--i:2">
+          <div class="card__header" style="margin-bottom: 0.8rem">
+            <span class="card__icon card__icon--ai">{{ icon("sparkles", 22) }}</span>
+            <div>
+              <h2 class="card__title" style="font-size: var(--fs-lg)">Local symptom parsing</h2>
+            </div>
+          </div>
+          <p class="text-sm text-muted">Comma-separated symptom names and simple sentences work best. Recognized terms are matched against the official vocabulary and its synonyms.</p>
+        </div>
+
+        <div class="card" data-reveal style="--i:3">
+          <div class="card__header" style="margin-bottom: 0.8rem">
+            <span class="card__icon card__icon--blue">{{ icon("lock", 22) }}</span>
+            <div><h2 class="card__title" style="font-size: var(--fs-lg)">Privacy</h2></div>
+          </div>
+          <p class="text-sm text-muted">Symptoms are processed locally in memory. Recognized symptoms are kept in your browser session for up to 30 minutes and can be cleared from the result page.{% if ai_assist.available %} Only if you turn on AI assistance is your description, the model's result and your questions sent to OpenAI.{% endif %}</p>
+        </div>
+      </aside>
+    </div>
+  </div>
+</section>
+
+<script type="application/json" id="symptom-catalog">{{ catalog | tojson }}</script>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/analyze.js') }}"></script>
+{% endblock %}

@@ -1,0 +1,191 @@
+{% from "macros/icons.html" import icon %}
+{% from "macros/ui.html" import alert %}
+
+{% macro analyze_form(text="", selected=[], examples=[], max_length=1000, max_selected=40, error=None, browser_open=False, catalog_size=0, labels={}, official_size=0, review=None, ai=None) -%}
+{% set ORIGIN_LABELS = {"selected": "From the list", "local": "Matched locally", "both": "Matched locally", "ai": "AI suggestion"} %}
+<div class="card card--elevated analyze-card" data-analyze-card>
+  <form method="post" action="{{ url_for('prediction.analyze_submit') }}" class="stack" style="--stack-gap: 1.35rem"
+        data-analyze-form data-max-selected="{{ max_selected }}" data-initial-selected='{{ selected | tojson }}' novalidate>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+    <div class="field">
+      <label class="field__label" for="symptom-text">Describe your symptoms</label>
+      <p class="field__help" id="symptom-help">You can describe symptoms naturally or enter them separated by commas.</p>
+      <textarea class="textarea" id="symptom-text" name="symptom_text" maxlength="{{ max_length }}" spellcheck="true"
+                aria-describedby="symptom-help symptom-privacy char-count"
+                placeholder="Example: I have had a high fever, chills, headache and vomiting since yesterday."
+                data-symptom-text>{{ text }}</textarea>
+      <div class="field__meta">
+        <span id="symptom-privacy">{{ icon("lock", 13) }} Please do not include names, ID numbers or contact details.</span>
+        <span class="char-count" id="char-count" data-char-count>{{ text | length }} / {{ max_length }}</span>
+      </div>
+    </div>
+
+    {% if ai and ai.available %}
+    <div class="ai-toggle">
+      <input class="ai-toggle__input" type="checkbox" role="switch" id="ai-consent" name="ai_consent" value="yes" {% if ai.consent %}checked{% endif %} aria-describedby="ai-consent-help">
+      <label class="ai-toggle__label" for="ai-consent">
+        <span class="ai-toggle__switch" aria-hidden="true"></span>
+        <span class="ai-toggle__text">{{ icon("sparkles", 16) }} Use optional AI assistance</span>
+        <span class="badge badge--ai">Optional</span>
+      </label>
+      <p class="ai-toggle__help" id="ai-consent-help">Helps with everyday wording, spelling mistakes and other languages, asks when something is unclear, and explains results in plain language. When on, your description, the model's result and your questions are sent to OpenAI, an external service. The local model still makes every prediction. Leave it off to keep everything on this server.</p>
+    </div>
+    {% endif %}
+
+    {% if review %}
+    <section class="ai-review" aria-labelledby="review-heading" data-ai-review>
+      <input type="hidden" name="review_token" value="{{ review.token }}">
+      <div class="ai-review__head">
+        <span class="card__icon card__icon--ai">{{ icon("sparkles", 20) }}</span>
+        <div>
+          <h2 class="ai-review__title" id="review-heading" tabindex="-1">Check how we understood you</h2>
+          <p class="ai-review__sub">AI-assisted suggestions. Only the symptoms you tick are sent to the model.</p>
+        </div>
+        <span class="badge badge--ai ai-card__badge">AI-assisted</span>
+      </div>
+
+      {% if review.note %}<p class="ai-review__note">{{ icon("message", 15) }}<span>{{ review.note }}</span></p>{% endif %}
+
+      {% if review.candidates %}
+      <fieldset class="ai-review__group">
+        <legend class="ai-review__legend">Proposed symptoms</legend>
+        <ul class="check-list">
+          {% for c in review.candidates %}
+          <li>
+            <label class="check-option {{ 'check-option--uncertain' if c.certainty == 'uncertain' }}">
+              <input class="check-option__input" type="checkbox" name="confirmed_symptoms" value="{{ c.key }}" {% if c.checked %}checked{% endif %}>
+              <span class="check-option__box" aria-hidden="true">{{ icon("check", 12, stroke=3) }}</span>
+              <span class="check-option__body">
+                <span class="check-option__label">{{ c.label }}</span>
+                {% if c.phrase %}<span class="check-option__meta">from “{{ c.phrase }}”</span>{% endif %}
+                {% if c.note %}<span class="check-option__meta">{{ c.note }}</span>{% endif %}
+              </span>
+              {% if c.certainty == "uncertain" %}<span class="badge badge--warning">Please check</span>
+              {% else %}<span class="badge {{ 'badge--ai' if c.origin == 'ai' else 'badge--neutral' }}">{{ ORIGIN_LABELS.get(c.origin, "Suggestion") }}</span>{% endif %}
+            </label>
+          </li>
+          {% endfor %}
+        </ul>
+      </fieldset>
+      {% endif %}
+
+      {% if review.current %}
+      <fieldset class="ai-question" aria-describedby="question-help">
+        <legend class="ai-question__text">
+          <span class="ai-question__step">{{ icon("help", 14) }} Question {{ review.step }} of {{ review.total }}</span>
+          {{ review.current.question }}
+        </legend>
+        <p class="ai-question__help" id="question-help">Tick any that apply. If none fit, leave them all unticked and “{{ review.current.phrase }}” will not be used.</p>
+        <ul class="check-list check-list--grid">
+          {% for o in review.current.options %}
+          <li>
+            <label class="check-option">
+              <input class="check-option__input" type="checkbox" name="clarify" value="{{ o.key }}">
+              <span class="check-option__box" aria-hidden="true">{{ icon("check", 12, stroke=3) }}</span>
+              <span class="check-option__body"><span class="check-option__label">{{ o.label }}</span></span>
+            </label>
+          </li>
+          {% endfor %}
+        </ul>
+      </fieldset>
+      {% endif %}
+
+      {% if review.negated %}
+      <div class="ai-review__group">
+        <p class="ai-review__legend">Not included: you said you don't have</p>
+        <ul class="chip-list">{% for n in review.negated %}<li><span class="chip chip--muted">{{ icon("minus", 14) }} {{ n.label }}</span></li>{% endfor %}</ul>
+      </div>
+      {% endif %}
+
+      {% if review.unsupported %}
+      <div class="ai-review__group">
+        <p class="ai-review__legend">Not matched to the model's symptoms, so not used</p>
+        <ul class="chip-list">{% for u in review.unsupported %}<li><span class="chip chip--warning">{{ u }}</span></li>{% endfor %}</ul>
+      </div>
+      {% endif %}
+
+      {% if review.injection %}
+      {% call alert("ai") %}<p>Part of your text looked like instructions to the AI. It was ignored and cannot change the result.</p>{% endcall %}
+      {% endif %}
+      {% if review.rejected %}<p class="text-xs text-subtle" style="margin: 0">{{ review.rejected }} AI suggestion{{ "s were" if review.rejected != 1 else " was" }} discarded because {{ "they are" if review.rejected != 1 else "it is" }} not in the model's symptom list.</p>{% endif %}
+
+      <div class="ai-review__actions">
+        <a class="btn btn--ghost" href="{{ url_for('prediction.analyze', review='edit') }}">{{ icon("search", 16) }} Use the symptom list instead</a>
+        {% if review.current and not review.last %}
+        <button type="submit" class="btn btn--secondary" name="action" value="review_finish">Skip questions and analyze</button>
+        <button type="submit" class="btn btn--ai" name="action" value="review">Next question {{ icon("arrow-right", 16) }}</button>
+        {% else %}
+        <button type="submit" class="btn btn--ai" name="action" value="review">{{ icon("check", 16) }} Confirm and analyze</button>
+        {% endif %}
+      </div>
+      <p class="text-xs text-subtle" style="margin: 0">You can also edit your description above and press Analyze Symptoms to start again.</p>
+    </section>
+    {% endif %}
+
+    <div class="alert alert--danger" role="alert" data-form-error {% if error %}data-server-error{% else %}hidden{% endif %}>
+      <span class="alert__icon">{{ icon("alert", 20) }}</span>
+      <div class="alert__body"><p data-form-error-text>{{ error or "" }}</p></div>
+    </div>
+
+    {% if examples %}
+    <div class="field">
+      <span class="field__label" style="font-size: var(--fs-sm)">Try an example</span>
+      <div class="example-list">
+        {% for example in examples %}
+        <button type="button" class="chip" data-example-text="{{ example.text }}" title="{{ example.symptoms | join(', ') }}">{{ icon(example.icon, 15) }} {{ example.label }}</button>
+        {% endfor %}
+        <button type="button" class="chip chip--muted" data-clear>{{ icon("x", 15) }} Clear</button>
+      </div>
+    </div>
+    {% endif %}
+
+    <div class="selected-area" aria-live="polite">
+      <span class="selected-area__label">Selected from the symptom list (<span data-selected-count>{{ selected | length }}</span>)</span>
+      <ul class="chip-list" data-selected-list>
+        {% for key in selected %}<li><span class="chip chip--selected">{{ labels.get(key, key) }}</span></li>{% endfor %}
+      </ul>
+      <p class="selected-empty" data-selected-empty {% if selected %}hidden{% endif %}>No symptoms selected yet — use the browser below or just type.</p>
+      <div data-hidden-inputs>
+        {% for key in selected %}<input type="hidden" name="selected_symptoms" value="{{ key }}">{% endfor %}
+      </div>
+    </div>
+
+    <details class="symptom-browser" data-symptom-browser {% if browser_open %}open{% endif %} hidden>
+      <summary>{{ icon("search", 18) }} Browse the official symptom list <span class="badge badge--neutral">{{ catalog_size }} symptoms</span><span class="chev">{{ icon("chevron-down", 18) }}</span></summary>
+      <div class="symptom-browser__body">
+        <div class="symptom-browser__toolbar">
+          <div class="input-icon">
+            {{ icon("search", 16) }}
+            <label class="sr-only" for="symptom-search">Search symptoms</label>
+            <input class="input input--search" id="symptom-search" type="search" placeholder="Search, e.g. fever, rash, cough" autocomplete="off" data-symptom-search>
+          </div>
+          <span class="text-sm text-subtle">Showing <span data-visible-count>{{ catalog_size }}</span> of {{ catalog_size }}</span>
+        </div>
+        <ul class="symptom-grid" data-symptom-grid aria-label="Supported symptoms"></ul>
+        {% if official_size > catalog_size %}
+        <p class="text-xs text-subtle" style="margin: 0.75rem 0 0">{{ catalog_size }} distinct symptoms cover all {{ official_size }} model symptom features: the dataset contains a duplicated “fluid overload” column, shown here once.</p>
+        {% endif %}
+      </div>
+    </details>
+
+    <div class="form-actions">
+      <button type="button" class="btn btn--ghost" data-clear>{{ icon("refresh", 18) }} Clear</button>
+      <button type="submit" class="btn btn--primary btn--lg" data-submit>{{ icon("activity", 20) }} Analyze Symptoms</button>
+    </div>
+  </form>
+
+  <div class="loading-overlay" data-loading aria-hidden="true">
+    <div class="loading-overlay__inner" role="status" aria-live="polite">
+      <div class="loader"></div>
+      <p class="loading-title" data-loading-title>Understanding your symptoms…</p>
+      <ol class="loading-steps">
+        <li class="loading-step" data-step data-message="Understanding your symptoms…"><span class="loading-step__icon">{{ icon("check", 12) }}</span>Understanding your symptoms</li>
+        <li class="loading-step" data-step data-message="Validating recognized symptoms…"><span class="loading-step__icon">{{ icon("check", 12) }}</span>Validating recognized symptoms</li>
+        <li class="loading-step" data-step data-message="Running the prediction model…"><span class="loading-step__icon">{{ icon("check", 12) }}</span>Running the prediction model</li>
+        <li class="loading-step" data-step data-message="Preparing your result…"><span class="loading-step__icon">{{ icon("check", 12) }}</span>Preparing your result</li>
+      </ol>
+    </div>
+  </div>
+</div>
+{%- endmacro %}

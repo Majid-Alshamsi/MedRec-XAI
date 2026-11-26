@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% from "macros/icons.html" import icon %}
+
+{% block title %}{{ title }}{% endblock %}
+
+{% block content %}
+<section class="error-page">
+  <div class="bg-decor" aria-hidden="true">
+    <span class="blob blob--teal"></span>
+    <span class="blob blob--violet"></span>
+    <div class="grid-pattern"></div>
+  </div>
+  <div class="container container--narrow">
+    {% block error_visual %}<div class="error-page__code anim-scale-in" aria-hidden="true">{{ code }}</div>{% endblock %}
+    <h1 class="anim-fade-up" style="--d:1">{% block error_title %}{{ title }}{% endblock %}</h1>
+    <p class="lead anim-fade-up" style="--d:2">{% block error_message %}{{ message }}{% endblock %}</p>
+    <div class="error-page__actions anim-fade-up" style="--d:3">
+      {% block error_actions %}
+      <a class="btn btn--primary" href="{{ url_for('main.home') }}">{{ icon("home", 18) }} Back to home</a>
+      <a class="btn btn--secondary" href="{{ url_for('prediction.analyze') }}">{{ icon("activity", 18) }} Analyze symptoms</a>
+      {% endblock %}
+    </div>
+  </div>
+</section>
+{% endblock %}

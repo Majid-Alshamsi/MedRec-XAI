@@ -1,0 +1,110 @@
+{
+  "deployment_model_name": "bernoulli_nb",
+  "shap_model_name": "lightgbm_tuned",
+  "classes": [
+    "(vertigo) Paroymsal  Positional Vertigo",
+    "AIDS",
+    "Acne",
+    "Alcoholic hepatitis",
+    "Allergy",
+    "Arthritis",
+    "Bronchial Asthma",
+    "Cervical spondylosis",
+    "Chicken pox",
+    "Chronic cholestasis",
+    "Common Cold",
+    "Dengue",
+    "Diabetes",
+    "Dimorphic hemmorhoids(piles)",
+    "Drug Reaction",
+    "Fungal infection",
+    "GERD",
+    "Gastroenteritis",
+    "Heart attack",
+    "Hepatitis B",
+    "Hepatitis C",
+    "Hepatitis D",
+    "Hepatitis E",
+    "Hypertension",
+    "Hyperthyroidism",
+    "Hypoglycemia",
+    "Hypothyroidism",
+    "Impetigo",
+    "Jaundice",
+    "Malaria",
+    "Migraine",
+    "Osteoarthristis",
+    "Paralysis (brain hemorrhage)",
+    "Peptic ulcer diseae",
+    "Pneumonia",
+    "Psoriasis",
+    "Tuberculosis",
+    "Typhoid",
+    "Urinary tract infection",
+    "Varicose veins",
+    "hepatitis A"
+  ],
+  "n_binary_features": 132,
+  "n_model_features": 136,
+  "holdout_metrics": {
+    "model": "bernoulli_nb",
+    "accuracy": 0.9792792792792793,
+    "balanced_accuracy": 0.9780487804878051,
+    "macro_precision": 0.9794885577470903,
+    "macro_recall": 0.9780487804878051,
+    "macro_f1": 0.9783020791527175,
+    "top_3_accuracy": 0.9972972972972973,
+    "top_5_accuracy": 0.9981981981981982,
+    "log_loss": 0.07241975225258199,
+    "macro_roc_auc": 0.9997847034025895,
+    "fit_seconds": 0.010652488999994603,
+    "predict_seconds": 0.005331232999992608
+  },
+  "cross_validation": {
+    "mean_accuracy": 0.976086956521739,
+    "std_accuracy": 0.0038480921876382027,
+    "splits": 5,
+    "repeats": 2
+  },
+  "training_config": {
+    "deduplicate_patterns": true,
+    "test_pattern_fraction": 0.25,
+    "variants_per_pattern_train": 14,
+    "variants_per_pattern_test": 14,
+    "p_symptom_dropout": 0.2,
+    "p_false_positive": 0.015,
+    "use_severity_features": true,
+    "cv_splits": 5,
+    "cv_repeats": 2,
+    "tuning_iterations": 6,
+    "tuning_cv": 3,
+    "shap_sample_size": 300,
+    "random_state": 42
+  },
+  "tuning_reports": {
+    "lightgbm": {
+      "best_params": {
+        "reg_lambda": 3.0,
+        "num_leaves": 72,
+        "n_estimators": 350,
+        "min_child_samples": 20,
+        "learning_rate": 0.05,
+        "colsample_bytree": 0.6
+      },
+      "best_cv_accuracy": 0.9660869565217393,
+      "search_seconds": 151.545580593
+    },
+    "xgboost": {
+      "best_params": {
+        "subsample": 0.7,
+        "reg_lambda": 1.5,
+        "n_estimators": 500,
+        "max_depth": 4,
+        "learning_rate": 0.1,
+        "colsample_bytree": 0.6
+      },
+      "best_cv_accuracy": 0.9695652173913043,
+      "search_seconds": 209.32169894499998
+    }
+  }
+}

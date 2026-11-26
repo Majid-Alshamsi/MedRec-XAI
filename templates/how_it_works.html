@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% from "macros/icons.html" import icon %}
+{% from "macros/ui.html" import page_hero %}
+
+{% block title %}How It Works{% endblock %}
+
+{% block content %}
+{{ page_hero("The pipeline", "How It Works", "From a symptom description to an explained prediction: six steps powered by the local parser, trained model and project dataset.", "layers", crumbs=[("Home", url_for("main.home")), ("How it works", None)]) }}
+
+{% set steps = [
+  ("message", "User describes symptoms", "Symptoms are typed in plain language or picked from the official list of " ~ metrics.value("symptom_features") ~ " symptoms.", "user"),
+  ("shield-check", "Symptoms are validated against the official vocabulary", "Every recognized term must map onto the model's vocabulary (including " ~ "the dataset's manual synonyms). Anything else, such as an invented term, is rejected and shown to you.", "Local"),
+  ("layers", "A " ~ metrics.value("model_features") ~ "-feature vector is constructed", "The model input is rebuilt exactly as in training: " ~ metrics.value("symptom_features") ~ " binary symptom indicators plus symptom count and severity-weighted sum, maximum and mean.", "Local"),
+  ("cpu", "Bernoulli Naive Bayes predicts probabilities", "The deployed classifier, loaded once at start-up, returns a probability for every condition via predict_proba. The top result and the strongest alternatives are shown.", "Local ML"),
+  ("eye", "A model-faithful explanation is generated", "The log-odds between the prediction and the runner-up are decomposed exactly into per-symptom contributions using the model's own learned probabilities.", "Local XAI"),
+  ("database", "Stored dataset information is retrieved", "Description, medication information, diet, precautions and workout tips are looked up from the project's knowledge base. Missing entries are shown as unavailable.", "Local")
+] %}
+
+<section class="section" style="padding-top: 1rem" aria-labelledby="pipeline-heading">
+  <div class="container container--narrow">
+    <h2 id="pipeline-heading" class="sr-only">Pipeline steps</h2>
+    <div class="timeline-wrap" data-timeline>
+    <span class="timeline__line" aria-hidden="true"></span>
+    <span class="timeline__progress" aria-hidden="true"></span>
+    <ol class="timeline">
+      {% for icon_name, title, text, tag in steps %}
+      <li class="timeline__item" data-reveal>
+        <div class="timeline__marker">{{ icon(icon_name, 24) }}<span class="timeline__step-num">{{ loop.index }}</span></div>
+        <div class="card timeline__card">
+          <h3>{{ title }} <span class="badge badge--teal">{{ tag }}</span></h3>
+          <p>{{ text }}</p>
+        </div>
+      </li>
+      {% endfor %}
+    </ol>
+    </div>
+  </div>
+</section>
+
+<section class="section" aria-labelledby="xai-heading">
+  <div class="container">
+    <div class="grid grid--2" style="align-items: start">
+      <div data-reveal>
+        <span class="eyebrow">{{ icon("eye", 15) }} Explainability</span>
+        <h2 id="xai-heading">An explanation that matches the deployed model</h2>
+        <p class="text-muted">Bernoulli Naive Bayes scores each condition by adding up one term per feature. That makes an <strong>exact</strong> explanation possible: the difference between the predicted condition and the runner-up splits into per-symptom contributions that sum precisely to the model's log-odds.</p>
+        <p class="text-muted">Because the model also learns from symptoms that are <em>absent</em>, the result page shows both the reported symptoms and the unreported ones that mattered.</p>
+        <p class="text-muted">A tuned LightGBM model from the research phase is used <strong>only</strong> for a separate, clearly labelled SHAP analysis on the Model Insights page. Its SHAP values describe LightGBM, so they are never presented as the reason for a live prediction.</p>
+      </div>
+      <div class="card" data-reveal style="--i:1">
+        <h3 style="font-size: var(--fs-lg)">{{ icon("scale", 20) }} Contribution of feature i</h3>
+        <div class="formula">contribution_i =
+    x_i·log p(i|pred) + (1−x_i)·log(1−p(i|pred))
+  − x_i·log p(i|alt)  − (1−x_i)·log(1−p(i|alt))
+
+log P(pred|x) − log P(alt|x)
+  = Σ_i contribution_i
+  + log prior(pred) − log prior(alt)</div>
+        <p class="text-sm text-muted" style="margin-top: 1rem"><em>pred</em> is the predicted condition and <em>alt</em> the runner-up; x is the input after the model's own binarization and p are its learned feature probabilities. The application checks this sum against scikit-learn's joint log-likelihood for every result.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+{% endblock %}

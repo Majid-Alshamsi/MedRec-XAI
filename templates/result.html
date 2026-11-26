@@ -1,0 +1,412 @@
+{% extends "base.html" %}
+{% from "macros/icons.html" import icon %}
+{% from "macros/ui.html" import confidence_ring, prob_row, contribution_row, rec_list, empty_state, model_card, alert %}
+{% from "partials/ai_result.html" import ai_explain_card, ai_optin_card, ai_chat_panel, ai_simplify_panel %}
+
+{% block title %}{% if coverage.is_reliable_match %}Result: {{ prediction.top.display_name }}{% else %}Result: no reliable match{% endif %}{% endblock %}
+
+{% block content %}
+{% set pred = prediction.top.display_name %}
+{% set alt = prediction.runner_up.display_name %}
+{% set p = prediction.top.probability %}
+{% set reliable = coverage.is_reliable_match %}
+{% set threshold_pct = "%.0f" % (coverage.confidence_threshold * 100) %}
+{% if coverage.status == "supported" %}
+  {% set level, level_text = "high", "High model confidence" %}
+{% else %}
+  {% set level, level_text = "moderate", "Below the " ~ threshold_pct ~ "% confidence threshold — review the alternatives" %}
+{% endif %}
+
+{#- ---- Reusable sections (identical markup in both result categories) ---------------------- -#}
+{% set symptoms_card %}
+      <section class="card" aria-labelledby="symptoms-heading" data-reveal>
+        <div class="card__header">
+          <span class="card__icon card__icon--success">{{ icon("check-circle", 22) }}</span>
+          <div>
+            <h2 class="card__title" id="symptoms-heading">Symptoms Recognized by the System</h2>
+            <p class="card__subtitle">These are the only inputs the model received.</p>
+          </div>
+        </div>
+        <ul class="chip-list" aria-label="Recognized symptoms">
+          {% for s in symptoms %}
+          <li>
+            <span class="chip chip--recognized">{{ icon("check", 14) }} {{ s.label }}
+              {% if "ai" in s.sources %}<span class="chip__tag" title="Suggested by AI assistance and confirmed by you">AI</span><span class="sr-only"> (AI-suggested, confirmed by you)</span>{% endif %}
+            </span>
+          </li>
+          {% endfor %}
+        </ul>
+
+        {% if interpretation.unrecognized %}
+        <p class="subheading">{{ icon("alert", 16) }} Terms we could not map</p>
+        {% call alert("warning") %}
+          <p>We couldn't map these terms to the model vocabulary, so the model did not use them:</p>
+          <ul class="chip-list" style="margin-top: 0.6rem">
+            {% for term in interpretation.unrecognized %}<li><span class="chip chip--warning">{{ term }}</span></li>{% endfor %}
+          </ul>
+          {% if suggestions %}
+          <p style="margin-top: 0.75rem">Possible matches you can add by refining:
+            {% for term, items in suggestions.items() %}<strong>{{ term }}</strong> → {{ items | map(attribute="label") | join(", ") }}{{ "; " if not loop.last }}{% endfor %}
+          </p>
+          {% endif %}
+        {% endcall %}
+        {% endif %}
+
+        {% if negated_labels %}
+        <p class="subheading">{{ icon("minus", 16) }} Excluded because your text negates them</p>
+        <ul class="chip-list">{% for label in negated_labels %}<li><span class="chip chip--muted">{{ label }}</span></li>{% endfor %}</ul>
+        {% endif %}
+
+        <p style="margin: 1.25rem 0 0">
+          <a class="btn btn--secondary btn--sm" href="{{ url_for('prediction.analyze', refine=1) }}">{{ icon("edit", 15) }} Refine symptoms</a>
+        </p>
+      </section>
+{% endset %}
+
+{% set ranking_card %}
+      <section class="card" aria-labelledby="alternatives-heading" data-reveal style="--i:1">
+        <div class="card__header">
+          <span class="card__icon card__icon--blue">{{ icon("chart", 22) }}</span>
+          <div>
+            {% if reliable %}
+            <h2 class="card__title" id="alternatives-heading">Prediction &amp; Alternative Predictions</h2>
+            <p class="card__subtitle">Probabilities taken directly from the model's <code>predict_proba</code> output.</p>
+            {% else %}
+            <h2 class="card__title" id="alternatives-heading">Model Ranking (for transparency)</h2>
+            <p class="card__subtitle">Taken directly from the model's <code>predict_proba</code> output. The evidence is insufficient, so none of these is presented as your match.</p>
+            {% endif %}
+          </div>
+        </div>
+        <ol class="prob-list">
+          {{ prob_row(prediction.ranking[0], main=True, i=0, main_label=("Model prediction" if reliable else "Closest model match")) }}
+          {% for score in prediction.ranking[1:4] %}{{ prob_row(score, i=loop.index) }}{% endfor %}
+        </ol>
+        {% set shown = prediction.ranking[:4] | sum(attribute="probability") %}
+        {% if info %}
+        <p class="text-xs text-subtle" style="margin: 0.9rem 0 0">The remaining {{ info.n_classes - 4 }} conditions share {{ [1 - shown, 0] | max | confidence }} of the probability.</p>
+        {% endif %}
+        {% if reliable and coverage.below_threshold %}
+        <p class="text-xs text-subtle" style="margin: 0.5rem 0 0">{{ icon("info", 13) }} Below the {{ threshold_pct }}% threshold, the alternatives deserve as much attention as the first result.</p>
+        {% endif %}
+      </section>
+{% endset %}
+
+{% set why_section %}
+    <section class="card card--elevated" aria-labelledby="why-heading" data-reveal>
+      <div class="card__header">
+        <span class="card__icon">{{ icon("eye", 22) }}</span>
+        <div>
+          <h2 class="card__title" id="why-heading">Why did the model choose this prediction?</h2>
+          <p class="card__subtitle">Compared with the runner-up, <strong>{{ alt }}</strong>. Computed directly from the deployed Bernoulli Naive Bayes model's learned probabilities.</p>
+        </div>
+      </div>
+
+      {% if explanation %}
+      <div class="summary-box">{{ icon("lightbulb", 22) }}<p>{{ explanation.summary }}</p></div>
+
+      <h3 class="subheading">{{ icon("check-circle", 16) }} Reported symptoms</h3>
+      <div class="contrib-axis" aria-hidden="true">
+        <span></span>
+        <span class="contrib-axis__labels"><span>← favours {{ alt }}</span><span>favours {{ pred }} →</span></span>
+        <span></span>
+      </div>
+      <ul class="contrib-list" aria-label="Influence of each reported symptom">
+        {% for c in explanation.reported %}{{ contribution_row(c, explanation, loop.index0) }}{% endfor %}
+      </ul>
+
+      {% if explanation.unreported %}
+      <h3 class="subheading">{{ icon("help", 16) }} Symptoms you did not report that mattered</h3>
+      <p class="text-sm text-muted" style="margin-top: -0.3rem">Bernoulli Naive Bayes also learns from absent symptoms: if a condition usually comes with a symptom that was not reported, that absence counts against it.</p>
+      <ul class="contrib-list" aria-label="Influence of unreported symptoms">
+        {% for c in explanation.unreported %}{{ contribution_row(c, explanation, loop.index0) }}{% endfor %}
+      </ul>
+      {% endif %}
+
+      <h3 class="subheading">{{ icon("scale", 16) }} Evidence balance</h3>
+      {% set other = explanation.prior_difference + explanation.engineered_total %}
+      <div class="evidence">
+        <div class="evidence__item">
+          <div class="evidence__label">Reported symptoms</div>
+          <div class="evidence__value">{{ explanation.reported_total | signed(2) }}</div>
+          <div class="evidence__hint">{{ "favours " ~ pred if explanation.reported_total >= 0 else "favours " ~ alt }}</div>
+        </div>
+        <div class="evidence__item">
+          <div class="evidence__label">Unreported symptoms</div>
+          <div class="evidence__value">{{ explanation.unreported_total | signed(2) }}</div>
+          <div class="evidence__hint">{{ "favours " ~ pred if explanation.unreported_total >= 0 else "favours " ~ alt }}</div>
+        </div>
+        <div class="evidence__item">
+          <div class="evidence__label">Base rates &amp; other</div>
+          <div class="evidence__value">{{ other | signed(2) }}</div>
+          <div class="evidence__hint">class priors and engineered features</div>
+        </div>
+        <div class="evidence__item evidence__item--total">
+          <div class="evidence__label">Overall preference</div>
+          <div class="evidence__value">{{ explanation.odds_text }}×</div>
+          <div class="evidence__hint">{{ pred }} vs {{ alt }}</div>
+        </div>
+      </div>
+      <p class="text-xs text-subtle" style="margin: 0.6rem 0 0">Values are log-odds contributions (positive favours {{ pred }}). Together they add up exactly to the model's overall preference.</p>
+
+      {% if explanation.profile %}
+      <h3 class="subheading">{{ icon("list-check", 16) }} Typical symptom profile the model learned for {{ pred }}</h3>
+      <p class="text-sm text-muted" style="margin-top: -0.3rem">Symptoms present in at least half of the model's training records for {{ pred }}. {{ explanation.profile_reported_count }} of {{ explanation.profile | length }} were reported.</p>
+      <ul class="profile-list">
+        {% for item in explanation.profile %}
+        <li class="profile-item {{ 'profile-item--reported' if item.reported }}">
+          <span class="profile-item__status" aria-hidden="true">{{ icon("check" if item.reported else "minus", 12, stroke=3) }}</span>
+          <span>{{ item.label }}<span class="sr-only"> ({{ "reported" if item.reported else "not reported" }})</span></span>
+          <span class="profile-item__pct">{{ item.probability | pct(0) }}</span>
+        </li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+
+      <details class="disclosure" style="margin-top: 1.5rem">
+        <summary>{{ icon("cpu", 16) }} Show technical details <span class="chev">{{ icon("chevron-down", 16) }}</span></summary>
+        <div class="disclosure__body stack">
+          <dl class="kv">
+            <dt>Model</dt><dd>{{ explanation.model_name }} (alpha = {{ explanation.alpha }}, binarize = {{ explanation.binarize }})</dd>
+            <dt>Method</dt><dd>{{ explanation.method }}</dd>
+            <dt>Compared classes</dt><dd>{{ pred }} (p = {{ "%.6f" % prediction.top.probability }}) vs {{ alt }} (p = {{ "%.6f" % prediction.runner_up.probability }})</dd>
+            <dt>Log posterior odds</dt><dd class="mono">{{ "%.6f" % explanation.log_odds }} — model check {{ "%.6f" % explanation.model_log_odds }} {{ "(matches)" if explanation.is_consistent else "(MISMATCH)" }}</dd>
+            <dt>Class prior difference</dt><dd class="mono">{{ explanation.prior_difference | signed(4) }}</dd>
+          </dl>
+          <div class="table-wrap" tabindex="0" role="region" aria-label="Feature contributions table">
+            <table class="data-table">
+              <caption>contribution = [x·log p(a) + (1−x)·log(1−p(a))] − [same for runner-up], using the model's binarized input x</caption>
+              <thead>
+                <tr><th scope="col">Feature</th><th scope="col">Input</th><th scope="col" class="num">P(feature | {{ pred }})</th><th scope="col" class="num">P(feature | {{ alt }})</th><th scope="col" class="num">Contribution</th></tr>
+              </thead>
+              <tbody>
+                {% for c in explanation.reported %}
+                <tr><td>{{ c.label }}</td><td>Reported</td><td class="num">{{ "%.3f" % c.p_predicted }}</td><td class="num">{{ "%.3f" % c.p_runner_up }}</td><td class="num">{{ c.contribution | signed }}</td></tr>
+                {% endfor %}
+                {% for c in explanation.unreported %}
+                <tr><td>{{ c.label }}</td><td>Not reported</td><td class="num">{{ "%.3f" % c.p_predicted }}</td><td class="num">{{ "%.3f" % c.p_runner_up }}</td><td class="num">{{ c.contribution | signed }}</td></tr>
+                {% endfor %}
+                {% for c in explanation.engineered %}
+                <tr><td>{{ c.label }}</td><td>{{ "%g" % c.raw_value }} → {{ 1 if c.present else 0 }}</td><td class="num">{{ "%.3f" % c.p_predicted }}</td><td class="num">{{ "%.3f" % c.p_runner_up }}</td><td class="num">{{ c.contribution | signed }}</td></tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+          <p class="text-xs text-subtle">The model binarizes every input at threshold {{ explanation.binarize }}, so the four engineered severity features act as "at least one symptom" indicators and carry almost no weight in this model. Only the most influential unreported symptoms are listed; all of them are included in the totals.</p>
+        </div>
+      </details>
+      {% else %}
+      {{ empty_state("A model-specific explanation is not available for this model type.", "Explanation unavailable", "eye") }}
+      {% endif %}
+    </section>
+{% endset %}
+
+<div data-result-page>
+<section class="page-hero" style="padding-bottom: 0.5rem">
+  <div class="bg-decor" aria-hidden="true">
+    <span class="blob blob--teal"></span>
+    <span class="blob blob--violet"></span>
+    <div class="grid-pattern"></div>
+  </div>
+  <div class="container">
+    <nav aria-label="Breadcrumb">
+      <ol class="breadcrumb">
+        <li><a href="{{ url_for('main.home') }}">Home</a></li>
+        <li aria-hidden="true">{{ icon("chevron-right", 14) }}</li>
+        <li><a href="{{ url_for('prediction.analyze') }}">Analyze symptoms</a></li>
+        <li aria-hidden="true">{{ icon("chevron-right", 14) }}</li>
+        <li aria-current="page">Result</li>
+      </ol>
+    </nav>
+
+    {% if reliable %}
+    <div class="card card--gradient card--elevated anim-scale-in">
+      <div class="result-hero">
+        <div>
+          {{ confidence_ring(p) }}
+          <p class="confidence-note confidence-note--{{ level }}">{{ level_text }}</p>
+        </div>
+        <div>
+          <div class="result-hero__label">
+            <span class="eyebrow" style="margin: 0">{{ icon("target", 15) }} Model Prediction</span>
+            <span class="badge badge--neutral">Not a medical diagnosis</span>
+          </div>
+          <h1 class="result-hero__title">{{ pred }}</h1>
+          {% if disease.description %}
+          <p class="result-hero__desc">{{ disease.description }}</p>
+          {% endif %}
+          <div class="result-hero__meta">
+            <span class="meta-chip">{{ icon("check-circle", 14) }} {{ symptoms | length }} symptom{{ "s" if symptoms | length != 1 }} recognized</span>
+            <span class="meta-chip">{{ icon("cpu", 14) }} {{ info.deployment_model if info else "Local model" }}</span>
+            <span class="meta-chip {{ 'meta-chip--ai' if interpretation.input_kind == 'ai_assisted' }}">{{ icon("sparkles" if interpretation.input_kind == "ai_assisted" else "message", 14) }} {{ interpretation.method_label }}</span>
+            <span class="meta-chip">{{ icon("zap", 14) }} {{ "%.1f" % prediction.latency_ms }} ms inference</span>
+          </div>
+          <p class="text-sm text-subtle" style="margin: 1rem 0 0">Model confidence is the classifier's probability output for this condition — not a clinical probability, and not a diagnosis.</p>
+          {% if coverage.below_threshold %}
+          <p class="confidence-callout">{{ icon("alert", 16) }}<span>This result is below the {{ threshold_pct }}% confidence threshold. Treat {{ pred }} as one possibility to compare with the alternatives below, not as a conclusion.</span></p>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+    {% else %}
+    <section class="card card--elevated anim-scale-in coverage-card" aria-labelledby="coverage-heading">
+      <div class="card__header">
+        <span class="card__icon card__icon--warning">{{ icon("search", 22) }}</span>
+        <div>
+          <span class="eyebrow" style="margin: 0">{{ icon("alert", 15) }} Insufficient evidence</span>
+          <h1 class="coverage-card__title" id="coverage-heading">We Couldn't Reliably Match Your Symptoms</h1>
+          <p class="coverage-card__lead">MedRec XAI can only evaluate {{ info.n_classes if info else 41 }} supported conditions. For this input the model cannot point to one of them with enough evidence, so no condition is presented as your match.</p>
+        </div>
+      </div>
+      <ul class="reason-list" aria-label="Why the evidence is insufficient">
+        {% for reason in coverage.reasons() %}<li class="reason-item reason-item--close">{{ icon("info", 16) }}<span>{{ reason }}</span></li>{% endfor %}
+      </ul>
+      <p class="text-sm text-muted">A weak match does not show that you have a condition outside the model's list, and a strong match would not rule that out. The model's own ranking is kept further down for transparency only.</p>
+      <div class="cluster">
+        <a class="btn btn--primary" href="{{ url_for('prediction.analyze', refine=1) }}">{{ icon("edit", 18) }} Clarify my symptoms</a>
+        <a class="btn btn--secondary" href="{{ url_for('prediction.analyze') }}">{{ icon("search", 18) }} Browse the symptom list</a>
+      </div>
+    </section>
+    {% endif %}
+  </div>
+</section>
+
+<section class="section" style="padding-top: 1.75rem">
+  <div class="container result-stack">
+
+    {% if red_flag_labels %}
+    {% call alert("danger", title="Some reported symptoms can need urgent care", role="note") %}
+      <p>You reported {{ red_flag_labels | join(", ") | lower }}. If any of these are severe, sudden or getting worse, call your local emergency number or get urgent medical care now. Do not wait for, or rely on, this result.</p>
+    {% endcall %}
+    {% endif %}
+
+    {% if reliable %}
+    <div class="result-grid">
+      {{ symptoms_card }}
+      {{ ranking_card }}
+    </div>
+
+    {% if ai_assist.consent %}
+    {{ ai_explain_card(url_for("ai.explain"), "Understanding Your Result", "An AI-assisted, plain-language explanation of the model result above, written only from the model's exact evidence. The technical explanation below is unchanged.") }}
+    {% elif ai_assist.available %}
+    {{ ai_optin_card() }}
+    {% endif %}
+
+    {{ why_section }}
+
+    {% set unavailable = "Information not available in the current project dataset." %}
+    {% set tab_defs = [
+      ("overview", "Overview", "book", None),
+      ("medications", "Medications", "pill", disease.medications | length),
+      ("diets", "Diet", "apple", disease.diets | length),
+      ("precautions", "Precautions", "shield-check", disease.precautions | length),
+      ("workouts", "Workout & Lifestyle", "dumbbell", disease.workouts | length)
+    ] %}
+    <section class="card" aria-labelledby="info-heading" data-reveal>
+      <div class="card__header">
+        <span class="card__icon">{{ icon("database", 22) }}</span>
+        <div>
+          <h2 class="card__title" id="info-heading">Information from the Project Dataset</h2>
+          <p class="card__subtitle">Retrieved for {{ pred }} from the project's predefined knowledge base.</p>
+        </div>
+      </div>
+      <div class="tabs" data-tabs>
+        <div class="tabs__list" role="tablist" aria-label="Dataset information categories">
+          {% for key, title, icon_name, count in tab_defs %}
+          <button type="button" class="tabs__tab" role="tab" id="tab-{{ key }}" aria-controls="panel-{{ key }}" aria-selected="{{ 'true' if loop.first else 'false' }}" tabindex="{{ 0 if loop.first else -1 }}">
+            {{ icon(icon_name, 16) }} {{ title }}
+            {% if count is not none %}<span class="tabs__count {{ 'tabs__count--empty' if not count }}">{{ count }}</span>{% endif %}
+          </button>
+          {% endfor %}
+        </div>
+
+        <div class="tabs__panel" role="tabpanel" id="panel-overview" aria-labelledby="tab-overview" tabindex="0">
+          <h3 class="tabs__panel-title">About {{ pred }}</h3>
+          {% if disease.description %}<p>{{ disease.description }}</p>
+          {% else %}{{ empty_state(unavailable, "No description recorded") }}{% endif %}
+        </div>
+
+        <div class="tabs__panel" role="tabpanel" id="panel-medications" aria-labelledby="tab-medications" tabindex="0">
+          <h3 class="tabs__panel-title">Medication Information from the Dataset</h3>
+          {% call alert("info", icon_name="info") %}<p>Information retrieved from the project's predefined dataset. This is not a medical prescription. Never start, stop or change a medicine without advice from a qualified clinician.</p>{% endcall %}
+          <div style="margin-top: 1rem">
+            {% if disease.medications %}{{ rec_list(disease.medications, "med", "pill") }}
+            {% else %}{{ empty_state(unavailable, "No medication information recorded") }}{% endif %}
+          </div>
+        </div>
+
+        <div class="tabs__panel" role="tabpanel" id="panel-diets" aria-labelledby="tab-diets" tabindex="0">
+          <h3 class="tabs__panel-title">Diet Information from the Dataset</h3>
+          {% if disease.diets %}{{ rec_list(disease.diets, "diet", "apple") }}
+          {% else %}{{ empty_state(unavailable, "No diet information recorded") }}{% endif %}
+        </div>
+
+        <div class="tabs__panel" role="tabpanel" id="panel-precautions" aria-labelledby="tab-precautions" tabindex="0">
+          <h3 class="tabs__panel-title">Precautions from the Dataset</h3>
+          {% if disease.precautions %}{{ rec_list(disease.precautions, "precaution", None, numbered=True) }}
+          {% else %}{{ empty_state(unavailable, "No precautions recorded") }}{% endif %}
+        </div>
+
+        <div class="tabs__panel" role="tabpanel" id="panel-workouts" aria-labelledby="tab-workouts" tabindex="0">
+          <h3 class="tabs__panel-title">Workout &amp; Lifestyle Tips from the Dataset</h3>
+          {% if disease.workouts %}{{ rec_list(disease.workouts, "workout", "dumbbell") }}
+          {% else %}{{ empty_state(unavailable, "No workout or lifestyle information recorded") }}{% endif %}
+        </div>
+      </div>
+      {% if ai_assist.consent and ai_assist.simplify %}
+      {{ ai_simplify_panel(pred) }}
+      {% endif %}
+    </section>
+
+    {% else %}
+
+    {% if ai_assist.consent %}
+    {{ ai_explain_card(url_for("ai.explain"), "About this limited result", "AI-assisted, general guidance about this coverage limitation. It does not suggest what condition you have.") }}
+    {% elif ai_assist.available %}
+    {{ ai_optin_card() }}
+    {% endif %}
+
+    <div class="result-grid">
+      {{ symptoms_card }}
+      {{ ranking_card }}
+    </div>
+
+    <details class="disclosure" data-reveal>
+      <summary>{{ icon("eye", 16) }} Show how the model scored this input <span class="chev">{{ icon("chevron-down", 16) }}</span></summary>
+      <div class="disclosure__body">{{ why_section }}</div>
+    </details>
+
+    <section class="card" aria-labelledby="info-heading" data-reveal>
+      <div class="card__header" style="margin-bottom: 0.9rem">
+        <span class="card__icon">{{ icon("database", 22) }}</span>
+        <div>
+          <h2 class="card__title" id="info-heading">Information from the Project Dataset</h2>
+          <p class="card__subtitle">Shown only when the model finds a reliable match, so that information about an unrelated condition is not presented as relevant to you.</p>
+        </div>
+      </div>
+      {{ empty_state("Add or clarify symptoms to get a reliable match, or speak to a health professional about how you feel.", "No dataset information for an unreliable match", "database") }}
+    </section>
+    {% endif %}
+
+    {% if ai_assist.consent %}
+    {{ ai_chat_panel(chat_questions, config.AI_MAX_CHAT_TURNS, config.AI_MAX_CHAT_MESSAGE_LENGTH) }}
+    {% endif %}
+
+    {{ model_card(info) }}
+
+    <div class="result-actions">
+      <a class="btn btn--primary" href="{{ url_for('prediction.analyze') }}">{{ icon("plus", 18) }} New analysis</a>
+      <a class="btn btn--secondary" href="{{ url_for('prediction.analyze', refine=1) }}">{{ icon("edit", 18) }} Refine symptoms</a>
+      <form method="post" action="{{ url_for('prediction.clear_result') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="btn btn--ghost">{{ icon("trash", 18) }} Clear this result</button>
+      </form>
+    </div>
+
+  </div>
+</section>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/results.js') }}"></script>
+{% endblock %}

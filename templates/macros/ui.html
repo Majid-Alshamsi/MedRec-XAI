@@ -1,0 +1,203 @@
+{#- Reusable UI components. Import with: {% from "macros/ui.html" import ... %} -#}
+{% from "macros/icons.html" import icon %}
+
+{% macro page_hero(eyebrow, title, lead=None, eyebrow_icon="sparkles", crumbs=None) -%}
+<section class="page-hero">
+  <div class="bg-decor" aria-hidden="true">
+    <span class="blob blob--teal"></span>
+    <span class="blob blob--violet"></span>
+    <div class="grid-pattern"></div>
+  </div>
+  <div class="container">
+    {% if crumbs %}
+    <nav aria-label="Breadcrumb">
+      <ol class="breadcrumb">
+        {% for label, href in crumbs %}
+          {% if href %}<li><a href="{{ href }}">{{ label }}</a></li><li aria-hidden="true">{{ icon("chevron-right", 14) }}</li>
+          {% else %}<li aria-current="page">{{ label }}</li>{% endif %}
+        {% endfor %}
+      </ol>
+    </nav>
+    {% endif %}
+    <span class="eyebrow anim-fade-up">{{ icon(eyebrow_icon, 15) }} {{ eyebrow }}</span>
+    <h1 class="anim-fade-up" style="--d:1">{{ title }}</h1>
+    {% if lead %}<p class="lead anim-fade-up" style="--d:2">{{ lead }}</p>{% endif %}
+    {{ caller() if caller }}
+  </div>
+</section>
+{%- endmacro %}
+
+{% macro section_header(eyebrow, title, lead=None, center=False, eyebrow_icon=None, id=None) -%}
+<header class="section-header {{ 'section-header--center' if center }}" data-reveal>
+  {% if eyebrow %}<span class="eyebrow">{% if eyebrow_icon %}{{ icon(eyebrow_icon, 15) }}{% endif %}{{ eyebrow }}</span>{% endif %}
+  <h2 {% if id %}id="{{ id }}"{% endif %}>{{ title }}</h2>
+  {% if lead %}<p class="lead">{{ lead }}</p>{% endif %}
+</header>
+{%- endmacro %}
+
+{% macro metric_card(value, label, icon_name="chart", decimals=0, suffix="", prefix="", note=None, i=0, compact=False, display=None) -%}
+<div class="metric-card {{ 'metric-card--compact' if compact }}" data-reveal style="--i:{{ i }}">
+  <div class="metric-card__icon">{{ icon(icon_name, 19) }}</div>
+  {% if value is number %}
+  <div class="metric-card__value" data-countup data-target="{{ value }}" data-decimals="{{ decimals }}" data-suffix="{{ suffix }}" data-prefix="{{ prefix }}">{{ display if display else (prefix ~ ("{:,.%df}" % decimals).format(value) ~ suffix) }}</div>
+  {% else %}
+  <div class="metric-card__value">{{ value }}</div>
+  {% endif %}
+  <div class="metric-card__label">{{ label }}</div>
+  {% if note %}<div class="metric-card__note">{{ note }}</div>{% endif %}
+</div>
+{%- endmacro %}
+
+{% macro feature_card(icon_name, title, text, ai=False, i=0) -%}
+<article class="card card--interactive feature-card" data-reveal style="--i:{{ i }}">
+  <div class="feature-card__icon {{ 'feature-card__icon--ai' if ai }}">{{ icon(icon_name, 24) }}</div>
+  <h3>{{ title }}</h3>
+  <p>{{ text }}</p>
+</article>
+{%- endmacro %}
+
+{% macro alert(kind="info", title=None, icon_name=None, role=None) -%}
+{% set icons = {"info": "info", "success": "check-circle", "warning": "alert", "danger": "x-circle", "ai": "sparkles"} %}
+<div class="alert alert--{{ kind }}" {% if role %}role="{{ role }}"{% endif %}>
+  <span class="alert__icon">{{ icon(icon_name or icons.get(kind, "info"), 20) }}</span>
+  <div class="alert__body">
+    {% if title %}<p class="alert__title">{{ title }}</p>{% endif %}
+    {{ caller() if caller }}
+  </div>
+</div>
+{%- endmacro %}
+
+{% macro status_list(status) -%}
+<ul class="status-list">
+  <li class="status-item">
+    <span class="status-item__label">ML Engine</span>
+    <span class="status-item__value">
+      <span class="status-dot {{ 'status-dot--ok' if status.model_ready else 'status-dot--error' }}"></span>{{ "Ready" if status.model_ready else "Unavailable" }}
+    </span>
+  </li>
+  <li class="status-item">
+    <span class="status-item__label">Knowledge Base</span>
+    <span class="status-item__value">
+      {% if status.knowledge_ready %}
+        <span class="status-dot status-dot--ok"></span>Ready{% if status.knowledge_coverage %} ({{ status.knowledge_coverage.complete }}/{{ status.knowledge_coverage.total }} complete){% endif %}
+      {% else %}
+        <span class="status-dot status-dot--error"></span>Unavailable
+      {% endif %}
+    </span>
+  </li>
+  <li class="status-item">
+    <span class="status-item__label">Application Mode</span>
+    <span class="status-item__value"><span class="status-dot status-dot--info"></span>Academic Prototype</span>
+  </li>
+</ul>
+{%- endmacro %}
+
+{% macro empty_state(text, title=None, icon_name="database") -%}
+<div class="empty-state">
+  <span class="empty-state__icon">{{ icon(icon_name, 20) }}</span>
+  {% if title %}<p class="empty-state__title">{{ title }}</p>{% endif %}
+  <p>{{ text }}</p>
+</div>
+{%- endmacro %}
+
+{% macro skeleton(lines=4) -%}
+<div class="skeleton" aria-hidden="true">
+  {% for _ in range(lines) %}<div class="skeleton__line"></div>{% endfor %}
+</div>
+{%- endmacro %}
+
+{% macro confidence_ring(probability, gradient_id="ring-grad", size=176) -%}
+{% set pct = probability * 100 %}
+<div class="ring" data-reveal style="--ring-size: {{ size }}px">
+  <svg viewBox="0 0 120 120" aria-hidden="true" focusable="false">
+    <defs>
+      <linearGradient id="{{ gradient_id }}" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stop-color="#14B8A6"/>
+        <stop offset="55%" stop-color="#2563EB"/>
+        <stop offset="100%" stop-color="#7C3AED"/>
+      </linearGradient>
+    </defs>
+    <circle class="ring__track" cx="60" cy="60" r="50"/>
+    <circle class="ring__value" cx="60" cy="60" r="50" pathLength="100" stroke="url(#{{ gradient_id }})" style="--offset: {{ '%.2f' % (100 - [pct, 100] | min) }}"/>
+  </svg>
+  <div class="ring__center">
+    <span class="ring__number">{{ probability | confidence }}</span>
+    <span class="ring__caption">Model confidence</span>
+  </div>
+</div>
+{%- endmacro %}
+
+{% macro prob_row(score, main=False, i=0, main_label="Model prediction") -%}
+<li class="prob-row {{ 'prob-row--main' if main }}">
+  <span class="prob-row__name">
+    <span class="prob-row__rank">#{{ score.rank }}</span>
+    {{ score.display_name }}
+    {% if main %}<span class="badge badge--teal">{{ main_label }}</span>{% else %}<span class="badge badge--neutral">Alternative</span>{% endif %}
+  </span>
+  <span class="prob-row__value">{{ score.probability | confidence }}</span>
+  <span class="bar-track" aria-hidden="true"><span class="bar-fill {{ '' if main else 'bar-fill--alt' }}" style="--w: {{ '%.2f' % ([score.probability * 100, 0.4] | max) }}%; --i: {{ i }}"></span></span>
+</li>
+{%- endmacro %}
+
+{% macro contribution_row(c, explanation, i=0) -%}
+{% set pred = explanation.predicted.display_name %}
+{% set alt = explanation.runner_up.display_name %}
+<li class="contrib-row">
+  <span class="contrib-row__label">{{ c.label }}</span>
+  <span class="contrib-row__track" aria-hidden="true">
+    {% if c.contribution >= 0 %}
+    <span class="contrib-row__fill contrib-row__fill--pos" style="--w: {{ explanation.bar_width(c) }}%; --i: {{ i }}"></span>
+    {% else %}
+    <span class="contrib-row__fill contrib-row__fill--neg" style="--w: {{ explanation.bar_width(c) }}%; --i: {{ i }}"></span>
+    {% endif %}
+  </span>
+  {% if not c.is_meaningful %}
+    <span class="contrib-row__effect contrib-row__effect--none">{{ icon("scale", 14) }} Little difference</span>
+  {% elif c.present and c.supports_prediction %}
+    <span class="contrib-row__effect contrib-row__effect--pos">{{ icon("arrow-right", 14) }} {{ c.strength | capitalize }} support for {{ pred }}</span>
+  {% elif c.present %}
+    <span class="contrib-row__effect contrib-row__effect--neg">{{ icon("arrow-left", 14) }} Points towards {{ alt }}</span>
+  {% elif c.supports_prediction %}
+    <span class="contrib-row__effect contrib-row__effect--pos">{{ icon("arrow-right", 14) }} Absent — typical of {{ alt }}</span>
+  {% else %}
+    <span class="contrib-row__effect contrib-row__effect--neg">{{ icon("arrow-left", 14) }} Absent — typical of {{ pred }}</span>
+  {% endif %}
+</li>
+{%- endmacro %}
+
+{% macro rec_list(items, kind, icon_name, numbered=False) -%}
+<ul class="rec-grid">
+  {% for item in items %}
+  <li class="rec-item rec-item--{{ kind }}">
+    <span class="rec-item__icon" aria-hidden="true">{% if numbered %}{{ loop.index }}{% else %}{{ icon(icon_name, 16) }}{% endif %}</span>
+    <span>{{ item }}</span>
+  </li>
+  {% endfor %}
+</ul>
+{%- endmacro %}
+
+{% macro model_card(info, open=False) -%}
+{% if info %}
+<details class="disclosure" {{ 'open' if open }}>
+  <summary>{{ icon("cpu", 18) }} Technical model information <span class="chev">{{ icon("chevron-down", 18) }}</span></summary>
+  <div class="disclosure__body">
+    <dl class="kv">
+      <dt>Deployment model</dt><dd>{{ info.deployment_model }} <span class="mono text-subtle">({{ info.model_class }})</span></dd>
+      {% if info.params %}<dt>Hyperparameters</dt><dd class="mono">{% for k, v in info.params.items() %}{{ k }}={{ v }}{{ ", " if not loop.last }}{% endfor %}</dd>{% endif %}
+      <dt>Input features</dt><dd>{{ info.n_features }} = {{ info.n_symptoms }} binary symptoms + {{ info.engineered | length }} engineered ({{ info.engineered | join(", ") | lower }})</dd>
+      <dt>Disease classes</dt><dd>{{ info.n_classes }}</dd>
+      <dt>Symptom vocabulary</dt><dd>{{ info.n_symptoms }} official symptoms, {{ info.n_synonyms }} manual synonyms</dd>
+      <dt>Bundle</dt><dd>{{ info.bundle_file }}{% if info.schema_version is not none %} · schema v{{ info.schema_version }}{% endif %}{% if info.created %} · exported {{ info.created }}{% endif %}{% if info.sklearn_version %} · scikit-learn {{ info.sklearn_version }}{% endif %}</dd>
+      {% if info.research_model %}<dt>Research explainer</dt><dd>{{ info.research_model }} (used only for the research SHAP analysis)</dd>{% endif %}
+      {% for m in info.metrics %}<dt>{{ m.label }}</dt><dd class="num">{{ m.value }}</dd>{% endfor %}
+    </dl>
+    {% if info.methodology %}
+    <p class="subheading">{{ icon("book", 16) }} Training methodology</p>
+    <ul class="text-sm text-muted">
+      {% for line in info.methodology %}<li>{{ line }}</li>{% endfor %}
+    </ul>
+    {% endif %}
+  </div>
+</details>
+{% endif %}
+{%- endmacro %}

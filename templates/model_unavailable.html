@@ -1,0 +1,11 @@
+{% extends "error.html" %}
+{% from "macros/icons.html" import icon %}
+
+{% block title %}Model unavailable{% endblock %}
+{% block error_visual %}<div class="error-page__icon anim-scale-in" aria-hidden="true">{{ icon("cpu", 40) }}</div>{% endblock %}
+{% block error_title %}The prediction model is unavailable{% endblock %}
+{% block error_message %}The machine-learning artifacts could not be loaded, so symptom analysis is temporarily disabled. No prediction will be made with incomplete data. Developers: the server console shows exactly which artifact or key is missing.{% endblock %}
+{% block error_actions %}
+<a class="btn btn--primary" href="{{ url_for('main.home') }}">{{ icon("home", 18) }} Back to home</a>
+<a class="btn btn--secondary" href="{{ url_for('main.about') }}">{{ icon("info", 18) }} About this project</a>
+{% endblock %}

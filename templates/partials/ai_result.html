@@ -1,0 +1,93 @@
+{#- Optional AI components. Rendered only when AI assistance is configured (and consented, except the opt-in card).
+    All generated text is inserted by static/js/ai.js with textContent, never as HTML. -#}
+{% from "macros/icons.html" import icon %}
+{% from "macros/ui.html" import skeleton %}
+
+{% macro ai_explain_card(endpoint, title, subtitle, context="result", heading_id="ai-explain-heading") -%}
+<section class="card card--ai ai-card" aria-labelledby="{{ heading_id }}" data-ai-explain data-endpoint="{{ endpoint }}" data-context="{{ context }}" data-reveal>
+  <div class="card__header">
+    <span class="card__icon card__icon--ai">{{ icon("lightbulb", 22) }}</span>
+    <div>
+      <h2 class="card__title" id="{{ heading_id }}">{{ title }}</h2>
+      <p class="card__subtitle">{{ subtitle }}</p>
+    </div>
+    <span class="badge badge--ai ai-card__badge">{{ icon("sparkles", 13) }} AI-assisted</span>
+  </div>
+  <div class="ai-output" data-ai-output aria-live="polite" aria-busy="true">
+    {{ skeleton(4) }}
+    <p class="sr-only">Preparing a plain-language explanation…</p>
+  </div>
+  <noscript><p class="text-sm text-muted">Turn on JavaScript to load this explanation. Everything else on this page works without it.</p></noscript>
+  <div class="ai-meta" data-ai-meta hidden></div>
+  <div class="ai-card__footer">
+    <p class="text-xs text-subtle" style="margin: 0">Generated text can contain mistakes. It is educational, not a diagnosis or medical advice.</p>
+    <div class="cluster" style="--cluster-gap: 0.25rem">
+      <button type="button" class="btn btn--ghost btn--sm" data-ai-refresh hidden>{{ icon("refresh", 14) }} Regenerate</button>
+      <form method="post" action="{{ url_for('ai.disable') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="next" value="{{ 'result' if context == 'result' else 'analyze' }}">
+        <button type="submit" class="btn btn--ghost btn--sm">{{ icon("x", 14) }} Turn off AI assistance</button>
+      </form>
+    </div>
+  </div>
+</section>
+{%- endmacro %}
+
+{% macro ai_optin_card() -%}
+<section class="card ai-optin" aria-labelledby="ai-optin-heading" data-reveal>
+  <div class="card__header" style="margin-bottom: 0.9rem">
+    <span class="card__icon card__icon--ai">{{ icon("sparkles", 22) }}</span>
+    <div>
+      <h2 class="card__title" id="ai-optin-heading">Want this explained in plain language?</h2>
+      <p class="card__subtitle">Turn on optional AI assistance for an automatic easy-to-read explanation and to ask questions about this result. The recognized symptoms, any words that could not be matched, and the model's result and evidence on this page are then sent to OpenAI, an external service.</p>
+    </div>
+  </div>
+  <form method="post" action="{{ url_for('ai.enable') }}" class="cluster">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="next" value="result">
+    <button type="submit" class="btn btn--ai">{{ icon("sparkles", 17) }} Turn on AI assistance</button>
+    <span class="text-xs text-subtle">Off by default · you can turn it off at any time</span>
+  </form>
+</section>
+{%- endmacro %}
+
+{% macro ai_simplify_panel(condition) -%}
+<div class="ai-simplify" data-ai-simplify data-endpoint="{{ url_for('ai.simplify') }}">
+  <div class="ai-simplify__bar">
+    <p class="text-sm text-muted" style="margin: 0">{{ icon("sparkles", 15) }} Prefer simpler wording? AI can reword this record's description, diet, precautions and lifestyle entries. Medication entries are never reworded.</p>
+    <button type="button" class="btn btn--secondary btn--sm" data-simplify-button aria-controls="ai-simplified">{{ icon("sparkles", 15) }} Explain in simpler words</button>
+  </div>
+  <div class="ai-simplify__result" id="ai-simplified" data-simplify-output data-condition="{{ condition }}" aria-live="polite" hidden></div>
+</div>
+{%- endmacro %}
+
+{% macro ai_chat_panel(questions, max_turns=8, max_length=500, open=False) -%}
+<details class="card assistant-card" data-ai-chat data-endpoint="{{ url_for('ai.chat') }}" data-clear-endpoint="{{ url_for('ai.chat_clear') }}" data-max-turns="{{ max_turns }}" {{ 'open' if open }}>
+  <summary class="card__header assistant-card__summary">
+    <span class="card__icon card__icon--ai">{{ icon("bot", 22) }}</span>
+    <div>
+      <h2 class="card__title">Ask MedRec AI</h2>
+      <p class="card__subtitle">Questions about this result, the model's evidence or the dataset information. AI-generated educational explanations, not medical advice.</p>
+    </div>
+    <span class="chev">{{ icon("chevron-down", 18) }}</span>
+  </summary>
+  <div class="assistant-card__body">
+    {% if questions %}
+    <p class="ai-review__legend" id="chat-suggestions-label">Try asking</p>
+    <div class="quick-questions" role="group" aria-labelledby="chat-suggestions-label">
+      {% for question in questions %}<button type="button" class="chip chip--ai" data-question>{{ question }}</button>{% endfor %}
+    </div>
+    {% endif %}
+    <div class="chat-log" data-chat-log role="log" aria-live="polite" aria-label="Conversation with MedRec AI"></div>
+    <form class="chat-form" data-chat-form novalidate>
+      <label class="sr-only" for="ai-chat-input">Your question about this result</label>
+      <input class="input" id="ai-chat-input" type="text" maxlength="{{ max_length }}" autocomplete="off" placeholder="Ask about this result…" data-chat-input>
+      <button type="submit" class="btn btn--ai" data-chat-send>{{ icon("send", 16) }} Send</button>
+    </form>
+    <div class="chat-footer">
+      <span class="text-xs text-subtle" data-chat-status role="status">Up to {{ max_turns }} questions per conversation. Please don't include names or contact details.</span>
+      <button type="button" class="link-btn text-xs" data-chat-clear>{{ icon("trash", 13) }} Clear conversation</button>
+    </div>
+  </div>
+</details>
+{%- endmacro %}

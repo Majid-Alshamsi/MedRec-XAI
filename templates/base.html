@@ -1,0 +1,113 @@
+{% from "macros/icons.html" import icon, logo %}
+{% from "macros/ui.html" import status_list %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Explainable Machine Learning-Based Medication Recommendation System for Patients — an academic, explainable AI prototype.">
+  <meta name="csrf-token" content="{{ csrf_token() }}">
+  <meta name="color-scheme" content="light dark">
+  <title>{% block title %}Explainable Medication Recommendation{% endblock %} · MedRec XAI</title>
+  <link rel="icon" href="{{ url_for('static', filename='images/favicon.svg') }}" type="image/svg+xml">
+  <script src="{{ url_for('static', filename='js/theme.js') }}"></script>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/variables.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/base.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/components.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/animations.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/responsive.css') }}">
+  {% block head %}{% endblock %}
+</head>
+<body class="{% block body_class %}{% endblock %}">
+  <a class="skip-link" href="#main">Skip to main content</a>
+
+  <header class="site-nav" data-nav>
+    <div class="container site-nav__inner">
+      <a class="brand" href="{{ url_for('main.home') }}" aria-label="MedRec XAI home">
+        <span class="brand__mark">{{ logo(22) }}</span>
+        <span class="brand__text">
+          <span class="brand__name">MedRec <span class="text-gradient">XAI</span></span>
+          <span class="brand__tag">Explainable ML · Academic prototype</span>
+        </span>
+      </a>
+      <nav class="site-nav__menu" id="site-menu" aria-label="Main navigation">
+        <ul class="nav-list">
+          {% for endpoint, label in nav_items %}
+          {% set active = request.endpoint == endpoint or (endpoint == 'prediction.analyze' and request.endpoint in ('prediction.analyze_submit', 'prediction.result')) %}
+          <li>
+            <a class="nav-link {{ 'is-active' if active }}" href="{{ url_for(endpoint) }}" {% if active %}aria-current="page"{% endif %}>{{ label }}</a>
+          </li>
+          {% endfor %}
+        </ul>
+      </nav>
+      <div class="site-nav__actions">
+        <button type="button" class="icon-btn theme-toggle" data-theme-toggle aria-label="Toggle colour theme">
+          {{ icon("sun", 19, "icon-sun") }}{{ icon("moon", 19, "icon-moon") }}
+        </button>
+        <button type="button" class="icon-btn nav-toggle" data-nav-toggle aria-controls="site-menu" aria-expanded="false" aria-label="Open menu">
+          {{ icon("menu", 20, "icon-menu") }}{{ icon("x", 20, "icon-close") }}
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main" tabindex="-1">
+    {% block content %}{% endblock %}
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-grid">
+        <div>
+          <p class="footer-title">Explainable Machine Learning-Based Medication Recommendation System for Patients</p>
+          <p class="footer-text">An academic decision-support prototype that predicts a possible condition from symptoms, explains the model's reasoning and shows dataset information. It is not a diagnostic or prescribing tool.</p>
+          <ul class="tech-list text-subtle" aria-label="Technologies">
+            <li>Flask</li><li>Machine Learning</li><li>Explainable AI</li>
+          </ul>
+        </div>
+        <div>
+          <p class="footer-title">Explore</p>
+          <ul class="footer-links">
+            <li><a href="{{ url_for('prediction.analyze') }}">Analyze symptoms</a></li>
+            <li><a href="{{ url_for('main.model_insights') }}">Model insights</a></li>
+            <li><a href="{{ url_for('main.how_it_works') }}">How it works</a></li>
+            <li><a href="{{ url_for('main.about') }}#privacy">Privacy</a></li>
+          </ul>
+        </div>
+        <div>
+          <p class="footer-title">System status</p>
+          {{ status_list(system_status) }}
+        </div>
+      </div>
+      <div class="footer-bottom">
+        <span>Academic prototype · Not a substitute for professional medical advice, diagnosis or treatment.</span>
+        <span>{% if ai_assist.available %}Local processing by default. Optional external AI assistance only with your consent.{% else %}All processing runs locally on this server.{% endif %}</span>
+      </div>
+    </div>
+  </footer>
+
+  <div class="toast-region" data-toast-region aria-live="polite">
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% for category, message in messages %}
+      <div class="toast toast--{{ category if category in ('success', 'info', 'warning', 'error') else 'info' }}" role="status">
+        {{ icon({"success": "check-circle", "warning": "alert", "error": "x-circle"}.get(category, "info"), 20) }}
+        <div class="toast__body">{{ message }}</div>
+        <button type="button" class="toast__close" aria-label="Dismiss notification">&times;</button>
+      </div>
+      {% endfor %}
+    {% endwith %}
+  </div>
+
+  <template id="toast-icons">
+    <span data-kind="success">{{ icon("check-circle", 20) }}</span>
+    <span data-kind="info">{{ icon("info", 20) }}</span>
+    <span data-kind="warning">{{ icon("alert", 20) }}</span>
+    <span data-kind="error">{{ icon("x-circle", 20) }}</span>
+  </template>
+
+  <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/animations.js') }}"></script>
+  {% if ai_assist.available %}<script src="{{ url_for('static', filename='js/ai.js') }}"></script>{% endif %}
+  {% block scripts %}{% endblock %}
+</body>
+</html>

@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% from "macros/icons.html" import icon %}
+{% from "macros/ui.html" import page_hero, alert %}
+{% from "partials/analyze_form.html" import analyze_form %}
+
+{% block title %}No recognized symptoms{% endblock %}
+
+{% block content %}
+{{ page_hero("Symptom analysis", "Let's try that again", "No prediction was made — the model only accepts symptoms from its official vocabulary.", "help", crumbs=[("Home", url_for("main.home")), ("Analyze symptoms", url_for("prediction.analyze")), ("No match", None)]) }}
+
+<section class="section" style="padding-top: 0.5rem">
+  <div class="container stack" style="--stack-gap: 1.5rem">
+    <section class="card card--elevated" aria-labelledby="nomatch-heading" data-reveal>
+      <div class="card__header">
+        <span class="card__icon card__icon--warning">{{ icon("search", 22) }}</span>
+        <div>
+          <h2 class="card__title" id="nomatch-heading">We couldn't match your description to the symptoms supported by this model.</h2>
+          <p class="card__subtitle">To avoid an invalid prediction, nothing was sent to the model.</p>
+        </div>
+      </div>
+
+      {% if interpretation.unrecognized %}
+      <p class="subheading">{{ icon("alert", 16) }} Terms we could not map</p>
+      <ul class="chip-list">
+        {% for term in interpretation.unrecognized %}<li><span class="chip chip--warning">{{ term }}</span></li>{% endfor %}
+      </ul>
+      {% elif text %}
+      <p class="subheading">{{ icon("message", 16) }} Your description</p>
+      <p class="text-muted"><q>{{ text | truncate(240) }}</q></p>
+      {% endif %}
+
+      {% if interpretation.negated %}
+      <p class="subheading">{{ icon("minus", 16) }} Mentioned as absent (excluded)</p>
+      <ul class="chip-list">{% for key in interpretation.negated %}<li><span class="chip chip--muted">{{ labels.get(key, key) }}</span></li>{% endfor %}</ul>
+      {% endif %}
+
+      {% if suggestions %}
+      <p class="subheading">{{ icon("lightbulb", 16) }} Did you mean…?</p>
+      <p class="text-sm text-muted" style="margin-top: -0.3rem">Select a suggestion to add it to your symptom list below, then analyze again.</p>
+      <div class="stack" style="--stack-gap: 0.6rem">
+        {% for term, items in suggestions.items() %}
+        <div class="cluster">
+          <span class="text-sm"><strong>{{ term }}</strong> →</span>
+          {% for item in items %}
+          <button type="button" class="chip" data-suggest-key="{{ item.key }}" aria-pressed="false">{{ icon("plus", 14) }} {{ item.label }}</button>
+          {% endfor %}
+        </div>
+        {% endfor %}
+      </div>
+      {% endif %}
+
+      <p class="subheading">{{ icon("info", 16) }} Tips</p>
+      <ul class="text-sm text-muted">
+        <li>Use simple symptom names such as “headache”, “skin rash” or “stomach pain”.</li>
+        <li>Separate several symptoms with commas.</li>
+        <li>Browse the official symptom list below and select symptoms directly.</li>
+        <li>The model covers {{ official_size }} symptom features ({{ catalog | length }} distinct symptoms) across a fixed set of conditions; other complaints cannot be evaluated.</li>
+      </ul>
+      <div class="cluster" style="margin-top: 1rem">
+        <a class="btn btn--primary" href="#symptom-text">{{ icon("refresh", 18) }} Try again</a>
+        <a class="btn btn--ghost" href="{{ url_for('prediction.analyze') }}">Start over</a>
+      </div>
+      {% if ai_assist.available and not ai_assist.consent %}
+      <p class="text-sm text-muted" style="margin: 1rem 0 0">{{ icon("sparkles", 15) }} Tip: turn on the optional AI assistance in the form below and MedRec will try to interpret everyday wording, other languages and spelling mistakes before you confirm the symptoms.</p>
+      {% endif %}
+    </section>
+
+    {% if ai_assist.consent %}
+    {% from "partials/ai_result.html" import ai_explain_card %}
+    {{ ai_explain_card(url_for("ai.coverage_guidance"), "About these words", "AI-assisted, general guidance about why nothing could be matched. It does not suggest what condition you have.", "no_match") }}
+    {% endif %}
+
+    <div data-reveal>
+      {{ analyze_form(text=text, selected=[], examples=examples, max_length=max_length, max_selected=max_selected, browser_open=True, catalog_size=catalog | length, official_size=official_size, ai=ai_assist) }}
+    </div>
+
+  </div>
+</section>
+
+<script type="application/json" id="symptom-catalog">{{ catalog | tojson }}</script>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/analyze.js') }}"></script>
+{% endblock %}

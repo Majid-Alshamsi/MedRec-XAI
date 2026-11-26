@@ -1,0 +1,11 @@
+{% extends "error.html" %}
+{% from "macros/icons.html" import icon %}
+
+{% block title %}Page not found{% endblock %}
+{% block error_title %}This page could not be found{% endblock %}
+{% block error_message %}The link may be broken, or the page may have moved. Everything you need is one click away.{% endblock %}
+{% block error_actions %}
+<a class="btn btn--primary" href="{{ url_for('main.home') }}">{{ icon("home", 18) }} Back to home</a>
+<a class="btn btn--secondary" href="{{ url_for('prediction.analyze') }}">{{ icon("activity", 18) }} Analyze symptoms</a>
+<a class="btn btn--ghost" href="{{ url_for('main.model_insights') }}">{{ icon("chart", 18) }} Model insights</a>
+{% endblock %}

@@ -1,0 +1,10 @@
+{% extends "error.html" %}
+{% from "macros/icons.html" import icon %}
+
+{% block title %}Unexpected error{% endblock %}
+{% block error_title %}Something went wrong on our side{% endblock %}
+{% block error_message %}An unexpected error occurred and has been logged for the developers. Please try again in a moment.{% endblock %}
+{% block error_actions %}
+<a class="btn btn--primary" href="{{ url_for('main.home') }}">{{ icon("home", 18) }} Back to home</a>
+<a class="btn btn--secondary" href="{{ url_for('prediction.analyze') }}">{{ icon("refresh", 18) }} Start a new analysis</a>
+{% endblock %}

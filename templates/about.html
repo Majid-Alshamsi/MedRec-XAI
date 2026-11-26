@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+{% from "macros/icons.html" import icon %}
+{% from "macros/ui.html" import page_hero, status_list, model_card, alert %}
+
+{% block title %}About &amp; Safety{% endblock %}
+
+{% block content %}
+{{ page_hero("About & safety", "About this project", "An academic prototype exploring how explainable machine learning can support — never replace — clinical reasoning.", "graduation", crumbs=[("Home", url_for("main.home")), ("About & safety", None)]) }}
+
+<section class="section" style="padding-top: 0.5rem">
+  <div class="container">
+    <div class="grid grid--2" style="margin-top: 1.5rem; align-items: start">
+      <article class="card" data-reveal>
+        <div class="card__header"><span class="card__icon">{{ icon("target", 22) }}</span><div><h2 class="card__title">Project purpose</h2></div></div>
+        <p class="text-muted">This graduation project investigates an explainable machine-learning pipeline for patients: predicting a possible condition from reported symptoms, showing the model's confidence and alternatives, explaining <em>why</em> the model reached its result, and presenting related information from the project dataset.</p>
+        <p class="text-muted">The emphasis is on transparency: every number on screen comes from the trained model or the exported evaluation files.</p>
+      </article>
+
+      <article class="card" data-reveal style="--i:1">
+        <div class="card__header"><span class="card__icon card__icon--blue">{{ icon("cpu", 22) }}</span><div><h2 class="card__title">Machine-learning scope</h2></div></div>
+        <ul class="text-muted">
+          <li>Deployment model: {{ info.deployment_model if info else "Bernoulli Naive Bayes" }}, selected after comparing {{ metrics.leaderboard.rows | length or "several" }} algorithms.</li>
+          <li>{{ metrics.value("model_features") }} input features: {{ metrics.value("symptom_features") }} binary symptoms plus engineered severity features.</li>
+          <li>Hold-out top-1 accuracy {{ metrics.value("accuracy") | metric("pct") }} and top-3 accuracy {{ metrics.value("top_3_accuracy") | metric("pct") }} on unseen symptom patterns.</li>
+          <li>Predictions run locally in milliseconds; the model is loaded once and never re-trained by this application.</li>
+        </ul>
+      </article>
+
+      <article class="card" data-reveal>
+        <div class="card__header"><span class="card__icon card__icon--warning">{{ icon("alert", 22) }}</span><div><h2 class="card__title">Supported conditions and limitations</h2></div></div>
+        <p class="text-muted">The model can only rank the {{ diseases | length }} conditions it was trained on, using only its {{ metrics.value("symptom_features") }} supported symptoms. It knows nothing about age, sex, history, vital signs, test results, medicines or conditions outside this list, and it always returns its best match — even when the true cause is something else entirely.</p>
+        <details class="disclosure">
+          <summary>{{ icon("list-check", 16) }} Show the {{ diseases | length }} supported conditions <span class="chev">{{ icon("chevron-down", 16) }}</span></summary>
+          <div class="disclosure__body">
+            <ul class="disease-cloud">{% for name in diseases %}<li><span class="chip chip--muted">{{ name }}</span></li>{% endfor %}</ul>
+          </div>
+        </details>
+      </article>
+
+      <article class="card" data-reveal style="--i:1">
+        <div class="card__header"><span class="card__icon">{{ icon("database", 22) }}</span><div><h2 class="card__title">Dataset limitations</h2></div></div>
+        <ul class="text-muted">
+          {% if story.unique_patterns %}<li>The original dataset of {{ story.original_rows | thousands }} rows contains only {{ story.unique_patterns }} unique symptom patterns ({{ story.duplicate_pct | pct(2) }} duplicates), so evaluation uses pattern-level splits and simulated imperfect symptom reporting.</li>{% endif %}
+          <li>Training records are curated and partly synthetic; real patients describe symptoms far less consistently.</li>
+          <li>Medication, diet, precaution and workout information comes from the project's predefined dataset. It is general and has not been clinically validated for individual use.</li>
+          {% if coverage and coverage.incomplete %}<li>{{ coverage.incomplete | length }} of {{ coverage.total }} conditions have incomplete dataset entries ({{ coverage.incomplete | map(attribute="display_name") | join(", ") }}); missing information is shown as unavailable.</li>{% endif %}
+        </ul>
+      </article>
+
+      <article class="card" id="privacy" data-reveal style="--i:1">
+        <div class="card__header"><span class="card__icon card__icon--blue">{{ icon("lock", 22) }}</span><div><h2 class="card__title">Privacy</h2></div></div>
+        <ul class="text-muted">
+          <li>No accounts, no database and no stored symptom history.</li>
+          <li>A result is kept only in your browser's session cookie for up to 30 minutes, and you can clear it at any time.</li>
+          <li>Symptom parsing, prediction and explanation run locally on this server.</li>
+          <li>Please never enter names, ID numbers, contact details or other personal information.</li>
+          <li>Server logs record technical events (for example "prediction completed") but never symptom text.</li>
+          {% if ai_assist.available %}
+          <li>Optional AI assistance is off unless you turn it on. When it is on, your symptom description, the recognized symptoms, the model's result and evidence, and your chat questions are sent to OpenAI's API.</li>
+          <li>Before sending, e-mail addresses, phone and ID-like numbers and self-introductions are removed, and requests are made with response storage turned off (<code>store=false</code>). OpenAI may still keep API data for a limited period, for example to detect abuse, under its own policies; this application cannot promise zero retention.</li>
+          <li>AI conversation state stays only in this server's memory, expires after 30 minutes without use and is deleted when you turn AI assistance off. It is never written to disk or to your cookie.</li>
+          {% else %}
+          <li>Optional external AI assistance is turned off on this server, so nothing is sent to an external service.</li>
+          {% endif %}
+        </ul>
+      </article>
+
+      {% if ai_assist.available %}
+      <article class="card" id="ai-assistance" data-reveal>
+        <div class="card__header"><span class="card__icon card__icon--ai">{{ icon("sparkles", 22) }}</span><div><h2 class="card__title">Optional AI assistance</h2><p class="card__subtitle">OpenAI model: <span class="mono">{{ ai_assist.model }}</span></p></div></div>
+        <p class="text-muted">When you turn it on, an external language model helps <em>around</em> the trained classifier:</p>
+        <ul class="text-muted">
+          <li>It interprets everyday wording, spelling mistakes and other languages, and asks a short question when a word is ambiguous. You confirm every suggested symptom before anything reaches the model, and every suggestion is checked against the official symptom list.</li>
+          <li>It writes a plain-language explanation of each result from the model's exact evidence, and answers questions about the result in “Ask MedRec AI”.</li>
+          {% if ai_assist.simplify %}<li>On request, it rewords dataset descriptions, diet, precautions and lifestyle entries. Medication entries are never reworded.</li>{% endif %}
+        </ul>
+        <p class="text-muted">It never makes the prediction, never changes probabilities, rankings or the exact explanation, and is instructed not to diagnose, prescribe or suggest doses. Generated text can still contain mistakes: the exact model explanation on each result page is the reference.</p>
+      </article>
+      {% endif %}
+    </div>
+
+    <div class="grid grid--2" style="margin-top: 1.5rem; align-items: start">
+      <article class="card" data-reveal>
+        <div class="card__header"><span class="card__icon card__icon--success">{{ icon("server", 22) }}</span><div><h2 class="card__title">System status</h2><p class="card__subtitle">Live state of this running instance</p></div></div>
+        {{ status_list(system_status) }}
+      </article>
+      <article class="card" data-reveal style="--i:1">
+        <div class="card__header"><span class="card__icon">{{ icon("graduation", 22) }}</span><div><h2 class="card__title">Academic use</h2></div></div>
+        <p class="text-muted">This software was built for a university graduation project to demonstrate explainable AI in a healthcare-themed setting. It is intended for education, research discussion and demonstration only, and must not be used to make real clinical decisions.</p>
+      </article>
+    </div>
+
+    <div style="margin-top: 1.5rem" data-reveal>{{ model_card(info) }}</div>
+  </div>
+</section>
+{% endblock %}
